@@ -14,10 +14,19 @@ fi
 echo "==> Verificando systemd"
 if [ "$(ps -p 1 -o comm=)" != "systemd" ]; then
   echo "systemd não está ativo. Ativando em /etc/wsl.conf..."
-  sudo tee /etc/wsl.conf >/dev/null <<'EOF'
-[boot]
-systemd=true
-EOF
+  conf=/etc/wsl.conf
+  touch "$conf"
+  [ -f "$conf.antes-do-doquer" ] || cp -p "$conf" "$conf.antes-do-doquer"
+  # Muda só systemd= dentro de [boot]; o resto do arquivo fica como está.
+  novo=$(awk '
+    { sub(/\r$/, "") }
+    /^[ \t]*\[/ { boot = ($0 ~ /^[ \t]*\[[ \t]*boot[ \t]*\]/) }
+    boot && /^[ \t]*systemd[ \t]*=/ { next }
+    { print }
+    boot && /^[ \t]*\[/ && !done { print "systemd=true"; done = 1 }
+    END { if (!done) print "[boot]\nsystemd=true" }
+  ' "$conf")
+  printf '%s\n' "$novo" > "$conf"
   echo
   echo "Feito. No PowerShell do Windows rode:  wsl --shutdown"
   echo "Depois abra o Ubuntu de novo e rode este script outra vez."
