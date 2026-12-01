@@ -5,3 +5,13 @@ edition.workspace = true
 publish.workspace = true
 
 [dependencies]
+bollard = { version = "0.21.1", features = ["ssl"] }
+futures-util = "0.3"
+serde = { version = "1", features = ["derive"] }
+thiserror = "2"
+time = { version = "0.3", features = ["parsing"] }
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "sync", "time", "process", "io-util"] }
+
+[dev-dependencies]
+tokio = { version = "1", features = ["signal"] }
+serde_json = "1"

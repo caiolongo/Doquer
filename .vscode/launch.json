@@ -16,6 +16,24 @@
           "kind": "bin"
         }
       }
+    },
+    {
+      "type": "lldb",
+      "request": "launch",
+      "name": "watch (núcleo)",
+      "cargo": {
+        "args": [
+          "build",
+          "-p",
+          "doquer-core",
+          "--example",
+          "watch"
+        ],
+        "filter": {
+          "name": "watch",
+          "kind": "example"
+        }
+      }
     }
   ]
 }
