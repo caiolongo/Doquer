@@ -33,10 +33,17 @@ if [ "$(ps -p 1 -o comm=)" != "systemd" ]; then
   exit 0
 fi
 
+[ "$(. /etc/os-release; echo "$ID")" = ubuntu ] || { echo "erro: este script só conhece o Ubuntu" >&2; exit 1; }
+# Com a integração do Docker Desktop, o "docker" desta distro é o dele; instalar por cima quebraria os dois.
+if command -v docker >/dev/null && readlink -f "$(command -v docker)" | grep -q '^/mnt/wsl/docker-desktop'; then
+  echo "erro: esta distro usa o Docker Desktop. Desligue a integração dela nas configurações do Desktop" >&2
+  exit 1
+fi
+
 if ! command -v dockerd >/dev/null; then
 echo "==> Instalando Docker Engine pelo repositório oficial"
 sudo apt-get update
-sudo apt-get install -y ca-certificates curl
+sudo apt-get install -y ca-certificates curl openssl python3
 sudo install -m 0755 -d /etc/apt/keyrings
 sudo curl -fsSL https://download.docker.com/linux/ubuntu/gpg -o /etc/apt/keyrings/docker.asc
 sudo chmod a+r /etc/apt/keyrings/docker.asc
@@ -52,9 +59,13 @@ die() { echo "erro: $*" >&2; exit 1; }
 [ "$(id -u)" = 0 ] || die "rode como root (wsl -u root)"
 umask 077
 here=$(cd "$(dirname "$0")" && pwd)
-win_user=$(cd /mnt/c && cmd.exe /c 'echo %USERDOMAIN%\%USERNAME%' | tr -d '\r')
-appdata=$(cd /mnt/c && cmd.exe /c 'echo %APPDATA%' | tr -d '\r')
-[ -n "$win_user" ] && [ -n "$appdata" ] || die "não consegui ler o usuário do Windows"
+# Caminho completo: o PATH pode ter outro programa de mesmo nome (o whoami.exe do Git, por exemplo).
+sys=/mnt/c/Windows/System32
+# SID em vez do nome, e saída em UTF-16 (/u): nomes com acento se perderiam na página de código.
+# whoami.exe é programa externo, sem /u, mas o SID é só ASCII.
+win_user=$(cd /mnt/c && $sys/whoami.exe /user /fo csv /nh | tr -d '\r' | grep -oE 'S-1-[0-9-]+' | tail -1 || true)
+appdata=$(cd /mnt/c && $sys/cmd.exe /u /c 'echo %APPDATA%' | iconv -f UTF-16LE -t UTF-8 | tr -d '\r\n')
+[ -n "$win_user" ] && [[ "$appdata" == ?:\\* ]] || die "não consegui ler o usuário do Windows"
 win_certs="$appdata\\Doquer\\certs"
 certs=$(wslpath -u "$appdata")/Doquer/certs
 
@@ -77,7 +88,7 @@ dockerd --validate --config-file "$tmp/validar.json" >/dev/null
 
 # Cliente no Windows: a permissão da pasta vem antes de a chave chegar nela.
 mkdir -p "$certs"
-(cd /mnt/c && icacls.exe "$win_certs" /inheritance:r /grant:r "$win_user:(OI)(CI)F" >/dev/null) || die "icacls falhou"
+(cd /mnt/c && $sys/icacls.exe "$win_certs" /inheritance:r /grant:r "*$win_user:(OI)(CI)F" >/dev/null) || die "icacls falhou"
 cp "$tmp/certs/ca.pem" "$certs/ca.pem"
 cp "$tmp/certs/client-cert.pem" "$certs/cert.pem"
 cp "$tmp/certs/client-key.pem" "$certs/key.pem"
@@ -95,5 +106,12 @@ printf '[Service]\nExecStart=\nExecStart=/usr/bin/dockerd --containerd=/run/cont
 chmod 0644 /etc/systemd/system/docker.service.d/override.conf
 systemctl daemon-reload
 systemctl enable --quiet docker
+
+# O compose do Doquer roda como o usuário comum da distro, que precisa alcançar o docker.sock.
+user=$(awk -F= '/^[ \t]*\[/ { u = ($0 ~ /\[user\]/) } u && /^[ \t]*default[ \t]*=/ { gsub(/[ \t\r]/, "", $2); print $2 }' /etc/wsl.conf 2>/dev/null | tail -1 || true)
+[ -n "$user" ] || user=$(getent passwd 1000 | cut -d: -f1 || true)
+if [ -n "$user" ] && [ "$user" != root ]; then usermod -aG docker "$user"; fi
+
+systemctl reset-failed docker.service docker.socket 2>/dev/null || true
 systemctl restart docker || { journalctl -u docker -n 20 --no-pager >&2; die "o docker não subiu"; }
 docker version --format 'Engine {{.Server.Version}} pronto em tcp://127.0.0.1:2376 (TLS mútuo)'

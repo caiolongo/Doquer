@@ -210,3 +210,8 @@ pub async fn host_remove(core: Core<'_>, name: String) -> Result<SettingsView> {
     core.host_remove(&name).await.map_err(text)?;
     Ok(core.settings())
 }
+
+#[tauri::command]
+pub async fn engine_setup(core: Core<'_>) -> Result {
+    core.engine_setup().await.map_err(text)
+}

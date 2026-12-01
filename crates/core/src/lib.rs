@@ -10,6 +10,7 @@ pub mod model;
 mod networks;
 mod registry;
 pub mod settings;
+mod setup;
 mod shared;
 mod ssh;
 mod streams;
@@ -262,6 +263,14 @@ impl CoreHandle {
             projects.list()
         };
         self.shared.publish(CoreEvent::Projects(list)).await;
+        Ok(())
+    }
+
+    /// Instala e configura o engine numa janela de console, e conecta.
+    pub async fn engine_setup(&self) -> Result<()> {
+        let distro = self.distro()?;
+        setup::run(&distro).await?;
+        self.reconnect();
         Ok(())
     }
 

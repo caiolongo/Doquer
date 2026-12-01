@@ -72,6 +72,7 @@ pub async fn run(
         let offline = EngineStatus::Offline {
             error: error.to_string(),
             retry_in_ms: wait.as_millis() as u64,
+            needs_setup: config.wsl_distro.is_some() && matches!(error, CoreError::MissingCert(_)),
         };
         if send(&shared, offline).await.is_err() {
             return;

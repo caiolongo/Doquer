@@ -18,6 +18,8 @@ pub enum EngineStatus {
     Offline {
         error: String,
         retry_in_ms: u64,
+        /// Faltam os certificados: é a primeira vez nesta máquina.
+        needs_setup: bool,
     },
 }
 
@@ -177,10 +179,11 @@ mod tests {
         let json = serde_json::to_string(&EngineStatus::Offline {
             error: "x".into(),
             retry_in_ms: 4000,
+            needs_setup: false,
         });
         assert_eq!(
             json.unwrap(),
-            r#"{"kind":"offline","error":"x","retryInMs":4000}"#
+            r#"{"kind":"offline","error":"x","retryInMs":4000,"needsSetup":false}"#
         );
     }
 }

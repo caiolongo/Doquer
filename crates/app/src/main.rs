@@ -70,6 +70,7 @@ fn main() {
             commands::compose,
             commands::project_forget,
             commands::engine_start,
+            commands::engine_setup,
             commands::terminal_open,
             commands::terminal_input,
             commands::terminal_resize,

@@ -20,6 +20,7 @@ export const networkRemove = (id) => invoke("network_remove", { id });
 export const compose = (host, name, action) => invoke("compose", { host, name, action });
 
 export const projectForget = (host, name) => invoke("project_forget", { host, name });
+export const engineSetup = () => invoke("engine_setup");
 export const engineStart = () => invoke("engine_start");
 export const settingsGet = () => invoke("settings_get");
 export const setPreferences = (preferences) => invoke("set_preferences", preferences);

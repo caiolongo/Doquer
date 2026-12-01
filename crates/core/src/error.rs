@@ -4,7 +4,7 @@ use std::{path::PathBuf, time::Duration};
 pub enum CoreError {
     #[error("valor inválido para {field}")]
     Invalid { field: &'static str },
-    #[error("certificado não encontrado: {}. Rode scripts/setup-wsl-engine.sh", .0.display())]
+    #[error("certificado não encontrado: {}. O engine ainda não foi configurado", .0.display())]
     MissingCert(PathBuf),
     #[error("endereço não suportado: {0}")]
     UnsupportedHost(String),
@@ -34,6 +34,8 @@ pub enum CoreError {
     HostChanged,
     #[error("host desconhecido")]
     UnknownHost,
+    #[error("configuração do engine: {0}")]
+    Setup(String),
     #[error("engine offline")]
     Offline,
     #[error("falha ao baixar a imagem: {0}")]
