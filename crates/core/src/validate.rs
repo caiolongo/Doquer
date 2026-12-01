@@ -47,6 +47,24 @@ pub fn container_name(s: &str) -> Result {
     )
 }
 
+pub fn volume_name(s: &str) -> Result {
+    check(
+        s.len() <= 255
+            && s.split_at_checked(1).is_some_and(|(first, rest)| {
+                first.as_bytes()[0].is_ascii_alphanumeric()
+                    && rest
+                        .bytes()
+                        .all(|c| c.is_ascii_alphanumeric() || b"_.-".contains(&c))
+            }),
+        "nome do volume",
+    )
+}
+
+/// Mesmo formato do id de container.
+pub fn network_id(s: &str) -> Result {
+    check(s.len() == 64 && is_lower_hex(s), "id da rede")
+}
+
 pub fn compose_project(s: &str) -> Result {
     let b = s.as_bytes();
     check(
@@ -183,6 +201,16 @@ mod tests {
             assert!(compose_project(bad).is_err(), "{bad:?}");
         }
         assert!(compose_project(&"a".repeat(64)).is_err());
+    }
+
+    #[test]
+    fn volumes_and_networks() {
+        assert!(volume_name("dados_1").is_ok() && volume_name(HEX64).is_ok());
+        for bad in ["", "-a", "../x", "a/b", "a b", "ação", "é"] {
+            assert!(volume_name(bad).is_err(), "{bad:?}");
+        }
+        assert!(network_id(HEX64).is_ok());
+        assert!(network_id("bridge").is_err() && network_id(&HEX64[..12]).is_err());
     }
 
     #[test]

@@ -51,6 +51,39 @@ pub struct Snapshot {
     pub status: EngineStatus,
     pub containers: Vec<ContainerInfo>,
     pub images: Vec<ImageInfo>,
+    pub volumes: Vec<VolumeInfo>,
+    pub networks: Vec<NetworkInfo>,
+    pub projects: Vec<ProjectInfo>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct VolumeInfo {
+    pub name: String,
+    pub driver: String,
+    pub anonymous: bool,
+    pub compose_project: Option<String>,
+    /// Nomes dos containers que montam o volume, mesmo parados.
+    pub used_by: Vec<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct NetworkInfo {
+    pub id: String,
+    pub name: String,
+    pub driver: String,
+    pub internal: bool,
+    pub builtin: bool,
+    pub containers: Vec<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ProjectInfo {
+    pub name: String,
+    pub files: Vec<String>,
+    pub can_up: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Serialize)]
@@ -106,6 +139,9 @@ pub enum CoreEvent {
     Status(EngineStatus),
     Containers(Vec<ContainerInfo>),
     Images(Vec<ImageInfo>),
+    Volumes(Vec<VolumeInfo>),
+    Networks(Vec<NetworkInfo>),
+    Projects(Vec<ProjectInfo>),
 }
 
 #[cfg(test)]

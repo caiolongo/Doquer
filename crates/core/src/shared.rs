@@ -10,6 +10,7 @@ use tokio::{sync::mpsc, task::AbortHandle};
 
 use crate::{
     CoreError, CoreEvent,
+    compose::Projects,
     model::{EngineStatus, Snapshot},
 };
 
@@ -23,18 +24,23 @@ struct Inner {
 #[derive(Clone)]
 pub struct Shared {
     inner: Arc<Mutex<Inner>>,
+    pub projects: Arc<tokio::sync::Mutex<Projects>>,
     pub tx: mpsc::Sender<CoreEvent>,
 }
 
 impl Shared {
     pub fn new(tx: mpsc::Sender<CoreEvent>) -> Self {
         Self {
+            projects: Arc::default(),
             inner: Arc::new(Mutex::new(Inner {
                 docker: None,
                 snapshot: Snapshot {
                     status: EngineStatus::Connecting,
                     containers: Vec::new(),
                     images: Vec::new(),
+                    volumes: Vec::new(),
+                    networks: Vec::new(),
+                    projects: Vec::new(),
                 },
                 streams: HashMap::new(),
             })),
@@ -62,6 +68,9 @@ impl Shared {
                 CoreEvent::Status(status) => snapshot.status = status.clone(),
                 CoreEvent::Containers(list) => snapshot.containers = list.clone(),
                 CoreEvent::Images(list) => snapshot.images = list.clone(),
+                CoreEvent::Volumes(list) => snapshot.volumes = list.clone(),
+                CoreEvent::Networks(list) => snapshot.networks = list.clone(),
+                CoreEvent::Projects(list) => snapshot.projects = list.clone(),
                 _ => {}
             }
         }

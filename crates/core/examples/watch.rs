@@ -49,7 +49,10 @@ fn show(event: CoreEvent) {
     match event {
         CoreEvent::Status(status) => println!("{status:?}"),
         // Este exemplo não assina streams.
-        CoreEvent::Logs { .. }
+        CoreEvent::Volumes(_)
+        | CoreEvent::Networks(_)
+        | CoreEvent::Projects(_)
+        | CoreEvent::Logs { .. }
         | CoreEvent::Stats(_)
         | CoreEvent::Pull(_)
         | CoreEvent::Ended { .. } => {}

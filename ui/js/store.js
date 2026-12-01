@@ -1,5 +1,5 @@
 // @ts-check
-/** @typedef {{status: any, retryAt: number, containers: any[], images: any[], busy: Set<string>}} State */
+/** @typedef {{status: any, retryAt: number, containers: any[], images: any[], volumes: any[], networks: any[], projects: any[], busy: Set<string>}} State */
 
 /** @type {State} */
 export const state = {
@@ -7,6 +7,9 @@ export const state = {
   retryAt: 0,
   containers: [],
   images: [],
+  volumes: [],
+  networks: [],
+  projects: [],
   busy: new Set(),
 };
 

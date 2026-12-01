@@ -5,9 +5,11 @@ import { engineStatus } from "./views/engine-status.js";
 import { containersView } from "./views/containers.js";
 import { containerDetailView } from "./views/container-detail.js";
 import { imagesView } from "./views/images.js";
+import { networksView } from "./views/networks.js";
+import { volumesView } from "./views/volumes.js";
 
 // Cada view é criada ao abrir: { node, render(), close?() }.
-const views = { containers: containersView, images: imagesView, detail: containerDetailView };
+const views = { containers: containersView, images: imagesView, volumes: volumesView, networks: networksView, detail: containerDetailView };
 const app = /** @type {HTMLElement} */ (document.getElementById("app"));
 const tabs = /** @type {NodeListOf<HTMLElement>} */ (document.querySelectorAll("nav [data-view]"));
 const status = engineStatus(/** @type {HTMLElement} */ (document.getElementById("engine")));
@@ -56,7 +58,7 @@ async function start() {
     listenStreams(),
     on("engine://status", (v) => receive("status", v)),
     on("containers://changed", (v) => receive("containers", v)),
-    on("images://changed", (v) => receive("images", v)),
+    ...["images", "volumes", "networks", "projects"].map((k) => on(`${k}://changed`, (v) => receive(k, v))),
   ]);
   show("containers");
   const snapshot = await attach();

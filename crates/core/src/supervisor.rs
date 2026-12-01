@@ -17,8 +17,10 @@ use crate::{
     connection::{self, within},
     containers, images,
     keepalive::KeepAlive,
-    model::{ContainerInfo, EngineStatus, ImageInfo},
+    model::{ContainerInfo, EngineStatus, ImageInfo, NetworkInfo, ProjectInfo, VolumeInfo},
+    networks,
     shared::Shared,
+    volumes,
 };
 
 const DEBOUNCE: Duration = Duration::from_millis(150);
@@ -89,7 +91,7 @@ fn is_relevant(event: &EventMessage) -> bool {
             let action = event.action.as_deref().unwrap_or_default();
             !action.starts_with("exec_") && action != "top"
         }
-        Some(Type::IMAGE) => true,
+        Some(Type::IMAGE | Type::VOLUME | Type::NETWORK) => true,
         _ => false,
     }
 }
@@ -98,6 +100,9 @@ fn is_relevant(event: &EventMessage) -> bool {
 struct Lists {
     containers: Option<Vec<ContainerInfo>>,
     images: Option<Vec<ImageInfo>>,
+    volumes: Option<Vec<VolumeInfo>>,
+    networks: Option<Vec<NetworkInfo>>,
+    projects: Option<Vec<ProjectInfo>>,
 }
 
 /// Roda enquanto a conexão estiver de pé. `Ok` só quando a UI foi embora.
@@ -158,37 +163,71 @@ fn engine_seconds(system_time: Option<&str>) -> Result<i64, CoreError> {
         .ok_or(CoreError::BadEngineTime)
 }
 
-/// Carrega as listas e emite só as que mudaram. As duas vêm juntas porque a contagem de
-/// uso das imagens depende dos containers; cada chamada custa ~2 ms.
+/// Carrega as listas e emite só as que mudaram. Vêm juntas porque o uso de imagens, volumes
+/// e redes depende dos containers; cada chamada custa ~2 ms.
 async fn load(
     docker: &Docker,
     shared: &Shared,
     lists: &mut Lists,
 ) -> Result<Option<Closed>, CoreError> {
-    let (containers, images) = within(CALL_TIMEOUT, async {
-        tokio::try_join!(containers::list(docker), images::list(docker))
+    let (containers, images, volumes, networks) = within(CALL_TIMEOUT, async {
+        tokio::try_join!(
+            containers::list(docker),
+            images::list(docker),
+            volumes::list(docker),
+            networks::list(docker)
+        )
     })
     .await?;
+    let projects = {
+        let mut projects = shared.projects.lock().await;
+        // Um inspect lento não derruba a conexão; o que faltar fica para a próxima recarga.
+        let _ = tokio::time::timeout(CALL_TIMEOUT, projects.refresh(docker, &containers)).await;
+        projects.list()
+    };
     let used_by = containers::count_by_image(&containers);
-    let images: Vec<_> = images
+    let mut images: Vec<_> = images
         .into_iter()
         .map(|image| images::to_info(image, &used_by))
         .collect();
+    images.sort_by(|a, b| b.created.cmp(&a.created).then_with(|| a.id.cmp(&b.id)));
+    let mut volumes: Vec<_> = volumes
+        .into_iter()
+        .map(|v| volumes::to_info(v, &containers))
+        .collect();
+    volumes.sort_by(|a, b| a.name.cmp(&b.name));
+    let networks: Vec<_> = networks
+        .into_iter()
+        .map(|n| networks::to_info(n, &containers))
+        .collect();
     let containers: Vec<_> = containers.iter().map(containers::to_info).collect();
 
-    if lists.containers.as_ref() != Some(&containers) {
-        lists.containers = Some(containers.clone());
-        if !shared.publish(CoreEvent::Containers(containers)).await {
-            return Ok(Some(Closed));
-        }
+    let sent = emit(
+        shared,
+        &mut lists.containers,
+        containers,
+        CoreEvent::Containers,
+    )
+    .await
+        && emit(shared, &mut lists.images, images, CoreEvent::Images).await
+        && emit(shared, &mut lists.volumes, volumes, CoreEvent::Volumes).await
+        && emit(shared, &mut lists.networks, networks, CoreEvent::Networks).await
+        && emit(shared, &mut lists.projects, projects, CoreEvent::Projects).await;
+    Ok(if sent { None } else { Some(Closed) })
+}
+
+/// `false` quando não há mais quem ouça.
+async fn emit<T: PartialEq + Clone>(
+    shared: &Shared,
+    last: &mut Option<Vec<T>>,
+    list: Vec<T>,
+    event: impl Fn(Vec<T>) -> CoreEvent,
+) -> bool {
+    if last.as_ref() == Some(&list) {
+        return true;
     }
-    if lists.images.as_ref() != Some(&images) {
-        lists.images = Some(images.clone());
-        if !shared.publish(CoreEvent::Images(images)).await {
-            return Ok(Some(Closed));
-        }
-    }
-    Ok(None)
+    *last = Some(list.clone());
+    shared.publish(event(list)).await
 }
 
 #[cfg(test)]
@@ -210,7 +249,9 @@ mod tests {
         assert!(dirty(Type::CONTAINER, "health_status: healthy"));
         assert!(dirty(Type::IMAGE, "pull"));
         assert!(!dirty(Type::CONTAINER, "exec_start: sh -c true"));
-        assert!(!dirty(Type::NETWORK, "connect"));
+        assert!(dirty(Type::NETWORK, "connect"));
+        assert!(dirty(Type::VOLUME, "create"));
+        assert!(!dirty(Type::DAEMON, "reload"));
     }
 
     #[test]

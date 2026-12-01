@@ -36,6 +36,10 @@ fn main() {
             commands::image_pull,
             commands::image_remove,
             commands::images_prune,
+            commands::container_inspect,
+            commands::volume_remove,
+            commands::network_remove,
+            commands::compose,
         ])
         .run(tauri::generate_context!())
         .expect("erro ao iniciar o Doquer");
@@ -46,6 +50,9 @@ fn forward(app: &AppHandle, event: CoreEvent) {
     let _ = match event {
         CoreEvent::Status(status) => app.emit("engine://status", status),
         CoreEvent::Containers(list) => app.emit("containers://changed", list),
+        CoreEvent::Volumes(list) => app.emit("volumes://changed", list),
+        CoreEvent::Networks(list) => app.emit("networks://changed", list),
+        CoreEvent::Projects(list) => app.emit("projects://changed", list),
         CoreEvent::Images(list) => app.emit("images://changed", list),
         CoreEvent::Logs {
             sub_id,

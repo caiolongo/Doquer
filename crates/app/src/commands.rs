@@ -71,3 +71,23 @@ pub async fn image_remove(core: Core<'_>, id: String, force: bool) -> Result {
 pub async fn images_prune(core: Core<'_>) -> Result<i64> {
     core.images_prune().await.map_err(text)
 }
+
+#[tauri::command]
+pub async fn container_inspect(core: Core<'_>, id: String, reveal: bool) -> Result<String> {
+    core.container_inspect(&id, reveal).await.map_err(text)
+}
+
+#[tauri::command]
+pub async fn volume_remove(core: Core<'_>, name: String) -> Result {
+    core.volume_remove(&name).await.map_err(text)
+}
+
+#[tauri::command]
+pub async fn network_remove(core: Core<'_>, id: String) -> Result {
+    core.network_remove(&id).await.map_err(text)
+}
+
+#[tauri::command]
+pub async fn compose(core: Core<'_>, name: String, action: String) -> Result {
+    core.compose(&name, &action).await.map_err(text)
+}

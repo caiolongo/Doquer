@@ -12,6 +12,14 @@ pub enum CoreError {
     MissingEnv(&'static str),
     #[error("o engine não respondeu em {} s", .0.as_secs())]
     Timeout(Duration),
+    #[error("o caminho do arquivo compose não é conhecido ou não é confiável")]
+    NoComposeFile,
+    #[error("projeto desconhecido")]
+    UnknownProject,
+    #[error("compose só funciona com o engine local no WSL")]
+    NotLocal,
+    #[error("docker compose: {0}")]
+    Compose(String),
     #[error("engine offline")]
     Offline,
     #[error("falha ao baixar a imagem: {0}")]

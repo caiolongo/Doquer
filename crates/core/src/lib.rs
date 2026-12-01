@@ -1,15 +1,18 @@
 //! Núcleo do Doquer. Não conhece o Tauri: recebe chamadas e devolve [`CoreEvent`] por um canal.
 
+mod compose;
 mod connection;
 mod containers;
 mod error;
 mod images;
 mod keepalive;
 pub mod model;
+mod networks;
 mod shared;
 mod streams;
 mod supervisor;
 pub mod validate;
+mod volumes;
 
 pub use connection::Config;
 pub use error::CoreError;
@@ -30,6 +33,7 @@ pub struct CoreHandle {
     task: JoinHandle<()>,
     reconnect: Arc<Notify>,
     shared: Shared,
+    distro: Option<String>,
 }
 
 impl Drop for CoreHandle {
@@ -43,11 +47,13 @@ impl Drop for CoreHandle {
 pub fn start(config: Config, events: mpsc::Sender<CoreEvent>) -> CoreHandle {
     let reconnect = Arc::new(Notify::new());
     let shared = Shared::new(events);
+    let distro = config.wsl_distro.clone();
     let task = tokio::spawn(supervisor::run(config, shared.clone(), reconnect.clone()));
     CoreHandle {
         task,
         reconnect,
         shared,
+        distro,
     }
 }
 
@@ -83,6 +89,32 @@ impl CoreHandle {
     pub async fn container_remove(&self, id: &str, force: bool) -> Result<()> {
         validate::container_id(id)?;
         containers::remove(&self.shared.docker()?, id, force).await
+    }
+
+    pub async fn container_inspect(&self, id: &str, reveal: bool) -> Result<String> {
+        validate::container_id(id)?;
+        containers::inspect(&self.shared.docker()?, id, reveal).await
+    }
+
+    pub async fn volume_remove(&self, name: &str) -> Result<()> {
+        validate::volume_name(name)?;
+        volumes::remove(&self.shared.docker()?, name).await
+    }
+
+    pub async fn network_remove(&self, id: &str) -> Result<()> {
+        validate::network_id(id)?;
+        networks::remove(&self.shared.docker()?, id).await
+    }
+
+    /// `up`, `down` ou `restart` do projeto inteiro.
+    pub async fn compose(&self, name: &str, action: &str) -> Result<()> {
+        validate::compose_project(name)?;
+        let action = compose::Action::parse(action)?;
+        self.shared.docker()?;
+        let distro = self.distro.as_deref().ok_or(CoreError::NotLocal)?;
+        let project = self.shared.projects.lock().await.get(name).cloned();
+        let project = project.ok_or(CoreError::UnknownProject)?;
+        compose::run(distro, name, &project, action).await
     }
 
     pub fn logs_subscribe(&self, sub_id: u32, id: String, tail: u32) -> Result<()> {

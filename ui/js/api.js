@@ -13,6 +13,11 @@ export const containerAction = {
 export const imageRemove = (id, force) => invoke("image_remove", { id, force });
 export const imagesPrune = () => invoke("images_prune");
 
+export const containerInspect = (id, reveal) => invoke("container_inspect", { id, reveal });
+export const volumeRemove = (name) => invoke("volume_remove", { name });
+export const networkRemove = (id) => invoke("network_remove", { id });
+export const compose = (name, action) => invoke("compose", { name, action });
+
 export const on = (event, fn) => listen(event, (e) => fn(e.payload));
 
 // O id nasce aqui, e não na resposta do Rust, para nenhum evento chegar antes dele.

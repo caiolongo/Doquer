@@ -1,5 +1,5 @@
 // @ts-check
-import { subscribe } from "../api.js";
+import { containerInspect, subscribe } from "../api.js";
 import { bytes, el, setText, toast } from "../dom.js";
 import { online, state } from "../store.js";
 import { actionButtons, handleActions, updateButtons } from "./container-actions.js";
@@ -115,6 +115,40 @@ function logsPanel() {
   };
 }
 
+/** @param {(open: boolean) => void} onToggle */
+function inspectPanel(id, onToggle) {
+  const pre = el("pre", { class: "logs", tabIndex: 0 });
+  const reveal = el("button", { type: "button", text: "Revelar variáveis" });
+  const panel = el("section", { hidden: true }, el("div", { class: "bar" }, reveal), pre);
+  const button = el("button", { type: "button", text: "Inspecionar" });
+  let shown = false;
+  let request = 0;
+
+  async function load() {
+    const mine = ++request;
+    const text = await containerInspect(id, shown).catch((e) => `Erro: ${e}`);
+    // Uma resposta atrasada não pode repor na tela o que já foi escondido.
+    if (mine === request && !panel.hidden) pre.textContent = text;
+  }
+  button.addEventListener("click", () => {
+    panel.hidden = !panel.hidden;
+    shown = false;
+    pre.textContent = "";
+    request++;
+    setText(reveal, "Revelar variáveis");
+    setText(button, panel.hidden ? "Inspecionar" : "Ver logs");
+    onToggle(!panel.hidden);
+    if (!panel.hidden) load();
+  });
+  reveal.addEventListener("click", () => {
+    shown = !shown;
+    pre.textContent = "";
+    setText(reveal, shown ? "Esconder variáveis" : "Revelar variáveis");
+    load();
+  });
+  return { button, panel };
+}
+
 export function containerDetailView(show, id) {
   const title = el("h1");
   const info = el("span", { class: "dim" });
@@ -124,11 +158,14 @@ export function containerDetailView(show, id) {
   const mem = spark("Memória");
   const net = el("b", { text: "–" });
   const logs = logsPanel();
+  const inspect = inspectPanel(id, (open) => {
+    logs.bar.hidden = logs.box.hidden = open;
+  });
   const node = el("section", {},
-    el("div", { class: "bar" }, back, title, info, el("span", { class: "grow" }), buttons),
+    el("div", { class: "bar" }, back, title, info, el("span", { class: "grow" }), inspect.button, buttons),
     el("div", { class: "stats" }, cpu.node, mem.node,
       el("div", { class: "stat" }, el("span", { class: "dim", text: "Rede (recebido / enviado)" }), net)),
-    logs.bar, logs.box);
+    logs.bar, logs.box, inspect.panel);
 
   back.addEventListener("click", () => show("containers"));
   handleActions(node, () => closed || show("containers"));
