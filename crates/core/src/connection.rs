@@ -1,13 +1,12 @@
-use std::{
-    env,
-    path::{Path, PathBuf},
-    time::Duration,
-};
+use std::{env, path::PathBuf, time::Duration};
 
 use bollard::{API_DEFAULT_VERSION, Docker};
 use tokio::time::timeout;
 
-use crate::{CoreError, keepalive};
+use crate::{
+    CoreError,
+    settings::{Settings, data_dir},
+};
 
 const DEFAULT_HOST: &str = "tcp://127.0.0.1:2376";
 const PING_TIMEOUT: Duration = Duration::from_secs(3);
@@ -23,23 +22,18 @@ pub struct Config {
 }
 
 impl Config {
-    /// Usa um único endereço: `DOCKER_HOST` se existir, senão o engine local com TLS.
+    /// Usa um único endereço: o da configuração, `DOCKER_HOST` ou o engine local com TLS.
     /// Não há tentativa em cascata: com o host escolhido fora do ar, cair em outro engine
     /// faria um "remover" acontecer na máquina errada.
-    pub fn from_env() -> Result<Self, CoreError> {
+    pub fn load(settings: &Settings) -> Result<Self, CoreError> {
         let var = |name| env::var(name).ok().filter(|v| !v.is_empty());
         let certs = match var("DOCKER_CERT_PATH") {
             Some(path) => path.into(),
-            None => {
-                let appdata = env::var_os("APPDATA").ok_or(CoreError::MissingEnv("APPDATA"))?;
-                Path::new(&appdata).join("Doquer").join("certs")
-            }
+            None => data_dir()?.join("certs"),
         };
-        let custom_host = var("DOCKER_HOST");
+        let custom_host = settings.host.clone().or_else(|| var("DOCKER_HOST"));
         Ok(Self {
-            wsl_distro: custom_host
-                .is_none()
-                .then(|| var("DOQUER_WSL_DISTRO").unwrap_or_else(|| keepalive::DEFAULT.into())),
+            wsl_distro: custom_host.is_none().then(|| settings.distro.clone()),
             host: custom_host.unwrap_or_else(|| DEFAULT_HOST.into()),
             certs,
         })

@@ -9,6 +9,7 @@ use std::{
 };
 
 use bollard::{Docker, models::ContainerSummary};
+use serde::{Deserialize, Serialize};
 use tokio::process::Command;
 
 use crate::{CoreError, model::ProjectInfo, validate};
@@ -18,15 +19,29 @@ const FILES: &str = "com.docker.compose.project.config_files";
 const DIR: &str = "com.docker.compose.project.working_dir";
 const ENV_FILES: &str = "com.docker.compose.project.environment_file";
 
-#[derive(Debug, Clone, Default, PartialEq)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct Project {
     files: Vec<String>,
     dir: String,
+    #[serde(default)]
     env_files: Vec<String>,
 }
 
-/// Projetos vistos desde que o app abriu. Um projeto continua aqui depois do "down", para
-/// poder subir de novo.
+impl Project {
+    pub fn is_valid(&self) -> bool {
+        !self.files.is_empty()
+            && self
+                .files
+                .iter()
+                .chain(&self.env_files)
+                .chain([&self.dir])
+                .all(|p| is_safe_path(p))
+    }
+}
+
+/// Projetos conhecidos. Um projeto continua aqui depois do "down", e entre aberturas do app,
+/// para poder subir de novo.
 #[derive(Debug, Default)]
 pub struct Projects {
     known: BTreeMap<String, Project>,
@@ -35,6 +50,23 @@ pub struct Projects {
 }
 
 impl Projects {
+    pub fn new(saved: BTreeMap<String, Project>) -> Self {
+        Self {
+            known: saved,
+            ..Self::default()
+        }
+    }
+
+    /// Os que dá para subir: só esses vale a pena guardar.
+    pub fn to_save(&self) -> BTreeMap<String, Project> {
+        let ok = self.known.iter().filter(|(_, p)| p.is_valid());
+        ok.map(|(n, p)| (n.clone(), p.clone())).collect()
+    }
+
+    pub fn forget(&mut self, name: &str) {
+        self.known.remove(name);
+    }
+
     pub async fn refresh(&mut self, docker: &Docker, containers: &[ContainerSummary]) {
         // Do mais antigo para o mais novo: vale a configuração mais recente.
         let mut list: Vec<_> = containers.iter().collect();
@@ -100,13 +132,7 @@ fn from_labels(labels: &HashMap<String, String>) -> Option<(String, Project)> {
         dir: labels.get(DIR).cloned().unwrap_or_default(),
         env_files: paths(ENV_FILES),
     };
-    let ok = !project.files.is_empty()
-        && project
-            .files
-            .iter()
-            .chain(&project.env_files)
-            .chain([&project.dir])
-            .all(|p| is_safe_path(p));
+    let ok = project.is_valid();
     Some((name.clone(), if ok { project } else { Project::default() }))
 }
 

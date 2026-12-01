@@ -47,6 +47,49 @@ pub fn container_name(s: &str) -> Result {
     )
 }
 
+/// Nome de distro do WSL. Não começa com '-', para nunca virar opção do `wsl.exe`.
+pub fn distro(s: &str) -> Result {
+    check(
+        s.len() <= 64
+            && s.starts_with(|c: char| c.is_ascii_alphanumeric())
+            && s.bytes()
+                .all(|c| c.is_ascii_alphanumeric() || b"_.-".contains(&c)),
+        "distro",
+    )
+}
+
+/// Host de registry, com porta opcional.
+pub fn registry(s: &str) -> Result {
+    let named = s.contains(['.', ':']) || s == "localhost";
+    check(
+        s.len() <= 255 && named && is_registry(s) && s == s.to_ascii_lowercase(),
+        "registry",
+    )
+}
+
+pub fn registry_user(s: &str) -> Result {
+    check(
+        (1..=255).contains(&s.len()) && !s.contains(|c: char| c.is_control() || c == ':'),
+        "usuário do registry",
+    )
+}
+
+/// O cofre do Windows guarda até 2.560 bytes em UTF-16.
+pub fn registry_password(s: &str) -> Result {
+    check(
+        !s.is_empty() && s.encode_utf16().count() <= 1280,
+        "senha do registry (até 1.280 caracteres)",
+    )
+}
+
+pub fn terminal_size(cols: u16, rows: u16) -> Result {
+    let range = 1..=1000;
+    check(
+        range.contains(&cols) && range.contains(&rows),
+        "tamanho do terminal",
+    )
+}
+
 pub fn volume_name(s: &str) -> Result {
     check(
         s.len() <= 255
@@ -211,6 +254,32 @@ mod tests {
         }
         assert!(network_id(HEX64).is_ok());
         assert!(network_id("bridge").is_err() && network_id(&HEX64[..12]).is_err());
+    }
+
+    #[test]
+    fn settings_values() {
+        assert!(distro("Ubuntu-26.04").is_ok());
+        for bad in ["", "-u", "a b", "a;b", "a\"b"] {
+            assert!(distro(bad).is_err(), "{bad:?}");
+        }
+        for ok in ["ghcr.io", "localhost", "localhost:5000", "docker.io"] {
+            assert!(registry(ok).is_ok(), "{ok}");
+        }
+        for bad in [
+            "",
+            "nginx",
+            "GHCR.io",
+            "ghcr.io/x",
+            "https://ghcr.io",
+            "a b.io",
+            "ghcr.io:0",
+        ] {
+            assert!(registry(bad).is_err(), "{bad:?}");
+        }
+        assert!(registry_user("eu@x.com").is_ok() && registry_user("a:b").is_err());
+        assert!(registry_password(&"x".repeat(1280)).is_ok());
+        assert!(registry_password(&"x".repeat(1281)).is_err() && registry_password("").is_err());
+        assert!(terminal_size(80, 24).is_ok() && terminal_size(0, 24).is_err());
     }
 
     #[test]

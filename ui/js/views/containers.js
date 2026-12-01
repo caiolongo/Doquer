@@ -1,6 +1,7 @@
 // @ts-check
-import { el, reconcile, setText } from "../dom.js";
-import { state } from "../store.js";
+import { el, reconcile, setText, toast } from "../dom.js";
+import { setFavorite } from "../api.js";
+import { state, update } from "../store.js";
 import { handleProjects, projectButtons, updateProjectButtons } from "./compose-actions.js";
 import { actionButtons, handleActions, updateButtons } from "./container-actions.js";
 
@@ -23,7 +24,7 @@ const isGroup = (r) => r.group !== undefined;
 function create(r) {
   if (isGroup(r)) return el("tr", { class: "group" }, el("td", { colSpan: 5 }), el("td", { class: "actions" }, ...projectButtons(r.group)));
   return el("tr", {},
-    el("td", {}, el("button", { type: "button", class: "link", "data-open": r.id })),
+    el("td", {}, el("button", { type: "button", class: "star", "data-star": r.id }), el("button", { type: "button", class: "link", "data-open": r.id })),
     el("td"), el("td"), el("td", { class: "dim" }), el("td", { class: "ports" }),
     el("td", { class: "actions" }, ...actionButtons(r.id)));
 }
@@ -34,7 +35,13 @@ function updateRow(tr, r) {
     return updateProjectButtons(tr.cells[1], r.group, r.total);
   }
   const [name, image, st, status, ports, actions] = tr.cells;
-  setText(name.firstChild, r.name);
+  const [star, link] = name.children;
+  const favorite = !!state.settings?.favorites.includes(r.name);
+  star.classList.toggle("on", favorite);
+  star.setAttribute("aria-pressed", String(favorite));
+  star.title = favorite ? "Tirar dos favoritos da bandeja" : "Mostrar na bandeja";
+  star.setAttribute("aria-label", `${star.title}: ${r.name}`);
+  setText(link, r.name);
   setText(image, r.image);
   setText(st, r.state);
   st.className = "state";
@@ -53,6 +60,13 @@ export function containersView(show) {
   handleActions(node);
   handleProjects(node);
   node.addEventListener("click", (e) => {
+    const star = e.target.closest("button[data-star]");
+    const c = star && state.containers.find((x) => x.id === star.dataset.star);
+    if (c) {
+      setFavorite(c.name, !state.settings.favorites.includes(c.name))
+        .then((settings) => update({ settings }))
+        .catch((error) => toast(String(error)));
+    }
     const open = e.target.closest("button[data-open]");
     if (open) show("detail", open.dataset.open);
   });

@@ -20,6 +20,14 @@ pub enum CoreError {
     NotLocal,
     #[error("docker compose: {0}")]
     Compose(String),
+    #[error("configuração: {0}")]
+    Settings(String),
+    #[error("Gerenciador de Credenciais: {0}")]
+    Credential(String),
+    #[error("não foi possível iniciar o engine: {0}")]
+    EngineStart(String),
+    #[error("o terminal não está aceitando entrada")]
+    TerminalBusy,
     #[error("engine offline")]
     Offline,
     #[error("falha ao baixar a imagem: {0}")]

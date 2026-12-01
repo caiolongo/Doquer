@@ -1,9 +1,9 @@
 // @ts-check
-import { compose } from "../api.js";
+import { compose, projectForget } from "../api.js";
 import { confirmDialog, el, toast } from "../dom.js";
 import { online, state, whileBusy } from "../store.js";
 
-const LABELS = { up: "Subir", restart: "Reiniciar projeto", down: "Derrubar" };
+const LABELS = { up: "Subir", restart: "Reiniciar projeto", down: "Derrubar", forget: "Esquecer" };
 const find = (name) => state.projects.find((p) => p.name === name);
 
 export function projectButtons(name) {
@@ -17,7 +17,8 @@ export function updateProjectButtons(root, name, total) {
   const busy = state.busy.has(`p:${name}`);
   for (const b of root.querySelectorAll("button[data-compose]")) {
     const isUp = b.dataset.compose === "up";
-    b.hidden = !project || (!isUp && !total);
+    const isForget = b.dataset.compose === "forget";
+    b.hidden = !project || (isForget ? total > 0 : !isUp && !total);
     b.disabled = !online() || busy || (isUp && !project?.canUp);
     b.title = isUp && project && !project.canUp ? "Arquivo compose desconhecido ou não confiável" : "";
   }
@@ -27,6 +28,9 @@ const bodies = {
   up: (p) => [
     el("p", { text: "O arquivo abaixo define o que será executado, inclusive acesso aos seus arquivos:" }),
     el("ul", {}, ...p.files.map((f) => el("li", { text: f }))),
+  ],
+  forget: (p) => [
+    el("p", { text: `${p.name} sai da lista. Nada é apagado do disco.` }),
   ],
   down: (p) => [
     el("p", { text: p.name }),
@@ -50,7 +54,8 @@ export function handleProjects(root) {
       if (!answer) return;
     }
     try {
-      await whileBusy(`p:${project.name}`, () => compose(project.name, action));
+      await whileBusy(`p:${project.name}`, () =>
+        action === "forget" ? projectForget(project.name) : compose(project.name, action));
     } catch (error) {
       toast(`${LABELS[action]} ${project.name}: ${error}`);
     }

@@ -2,13 +2,17 @@
 
 use std::time::Instant;
 
-use doquer_core::{Config, CoreEvent};
+use doquer_core::{
+    Config, CoreEvent,
+    settings::{Store, data_dir},
+};
 use tokio::sync::mpsc;
 
 #[tokio::main]
 async fn main() -> Result<(), doquer_core::CoreError> {
     let (tx, mut rx) = mpsc::channel(64);
-    let core = doquer_core::start(Config::from_env()?, tx);
+    let store = Store::open(data_dir()?.join("config.toml"));
+    let core = doquer_core::start(Config::load(&store.get())?, store.into(), tx);
     let start = Instant::now();
 
     // Thread comum: ler o stdin pelo tokio impediria o processo de sair no Ctrl+C.
@@ -49,7 +53,8 @@ fn show(event: CoreEvent) {
     match event {
         CoreEvent::Status(status) => println!("{status:?}"),
         // Este exemplo não assina streams.
-        CoreEvent::Volumes(_)
+        CoreEvent::Terminal { .. }
+        | CoreEvent::Volumes(_)
         | CoreEvent::Networks(_)
         | CoreEvent::Projects(_)
         | CoreEvent::Logs { .. }

@@ -1,5 +1,5 @@
 // @ts-check
-/** @typedef {{status: any, retryAt: number, containers: any[], images: any[], volumes: any[], networks: any[], projects: any[], busy: Set<string>}} State */
+/** @typedef {{status: any, retryAt: number, containers: any[], images: any[], volumes: any[], networks: any[], projects: any[], settings: any, visible: boolean, busy: Set<string>}} State */
 
 /** @type {State} */
 export const state = {
@@ -10,6 +10,8 @@ export const state = {
   volumes: [],
   networks: [],
   projects: [],
+  settings: null,
+  visible: true, // falso com a janela na bandeja
   busy: new Set(),
 };
 

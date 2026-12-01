@@ -2,6 +2,7 @@
 import { containerInspect, subscribe } from "../api.js";
 import { bytes, el, setText, toast } from "../dom.js";
 import { online, state } from "../store.js";
+import { openTerminal } from "./terminal.js";
 import { actionButtons, handleActions, updateButtons } from "./container-actions.js";
 
 const MAX_LINES = 5000;
@@ -84,6 +85,8 @@ function logsPanel() {
     atEnd = true;
     scroll();
   });
+  // A caixa encolhe quando o aviso de offline aparece; sem isto o fim dos logs some de vista.
+  new ResizeObserver(scroll).observe(box);
   box.addEventListener("scroll", () => {
     atEnd = box.scrollHeight - box.scrollTop - box.clientHeight < 24;
     follow.hidden = atEnd;
@@ -130,7 +133,7 @@ function inspectPanel(id, onToggle) {
     // Uma resposta atrasada não pode repor na tela o que já foi escondido.
     if (mine === request && !panel.hidden) pre.textContent = text;
   }
-  button.addEventListener("click", () => {
+  function toggle() {
     panel.hidden = !panel.hidden;
     shown = false;
     pre.textContent = "";
@@ -139,14 +142,46 @@ function inspectPanel(id, onToggle) {
     setText(button, panel.hidden ? "Inspecionar" : "Ver logs");
     onToggle(!panel.hidden);
     if (!panel.hidden) load();
-  });
+  }
+  button.addEventListener("click", toggle);
   reveal.addEventListener("click", () => {
     shown = !shown;
     pre.textContent = "";
     setText(reveal, shown ? "Esconder variáveis" : "Revelar variáveis");
     load();
   });
-  return { button, panel };
+  return { button, panel, toggle, isOpen: () => !panel.hidden };
+}
+
+/** Voltar aos logs encerra o terminal. @param {(open: boolean) => void} onToggle */
+function terminalPanel(id, onToggle) {
+  const panel = el("div", { class: "term-host", hidden: true });
+  const button = el("button", { type: "button", text: "Terminal" });
+  /** @type {any} */
+  let session = null;
+  let request = 0;
+
+  function close() {
+    request++;
+    session?.close();
+    session = null;
+    panel.replaceChildren();
+  }
+  async function toggle() {
+    const open = panel.hidden;
+    close();
+    panel.hidden = !open;
+    setText(button, open ? "Fechar terminal" : "Terminal");
+    onToggle(open);
+    if (!open) return;
+    const mine = request;
+    const opened = await openTerminal(id, panel, () => {});
+    // Fechou enquanto carregava.
+    if (mine === request) session = opened;
+    else opened.close();
+  }
+  button.addEventListener("click", () => toggle().catch((e) => toast(String(e))));
+  return { button, panel, toggle, close, isOpen: () => !panel.hidden };
 }
 
 export function containerDetailView(show, id) {
@@ -159,13 +194,18 @@ export function containerDetailView(show, id) {
   const net = el("b", { text: "–" });
   const logs = logsPanel();
   const inspect = inspectPanel(id, (open) => {
+    if (open && terminal.isOpen()) terminal.toggle();
+    logs.bar.hidden = logs.box.hidden = open;
+  });
+  const terminal = terminalPanel(id, (open) => {
+    if (open && inspect.isOpen()) inspect.toggle();
     logs.bar.hidden = logs.box.hidden = open;
   });
   const node = el("section", {},
-    el("div", { class: "bar" }, back, title, info, el("span", { class: "grow" }), inspect.button, buttons),
+    el("div", { class: "bar" }, back, title, info, el("span", { class: "grow" }), terminal.button, inspect.button, buttons),
     el("div", { class: "stats" }, cpu.node, mem.node,
       el("div", { class: "stat" }, el("span", { class: "dim", text: "Rede (recebido / enviado)" }), net)),
-    logs.bar, logs.box, inspect.panel);
+    logs.bar, logs.box, inspect.panel, terminal.panel);
 
   back.addEventListener("click", () => show("containers"));
   handleActions(node, () => closed || show("containers"));
@@ -217,10 +257,11 @@ export function containerDetailView(show, id) {
   function render() {
     if (closed) return;
     const c = state.containers.find((x) => x.id === id);
-    const isOnline = online();
+    // Na bandeja ninguém vê logs nem stats: os streams param. O terminal continua.
+    const isOnline = online() && state.visible;
     if (!c) {
       // Offline a lista fica como estava; se sumiu com o engine no ar, foi removido.
-      if (isOnline) {
+      if (online()) {
         toast("O container foi removido.", "info");
         show("containers");
       }
@@ -229,6 +270,12 @@ export function containerDetailView(show, id) {
     setText(title, c.name);
     setText(info, `${c.image} · ${c.status}`);
     updateButtons(buttons, c);
+    terminal.button.disabled = !terminal.isOpen() && (!online() || c.state !== "running");
+    // Quando o engine cai, quem encerra (e avisa na tela) é o forgetStreams.
+    if (!state.visible) {
+      stopLogs?.();
+      stopLogs = null;
+    }
 
     const running = isOnline && c.state === "running";
     // Abriu a tela, o engine voltou ou o container subiu de novo: assina outra vez.
@@ -250,8 +297,9 @@ export function containerDetailView(show, id) {
 
   function close() {
     closed = true;
+    terminal.close();
     stopLogs?.();
     stopStats?.();
   }
-  return { node, render, close };
+  return { node, render, close, back: () => show("containers") };
 }

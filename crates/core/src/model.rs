@@ -1,5 +1,7 @@
 use serde::Serialize;
 
+use crate::settings::{Registry, Theme};
+
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(
     tag = "kind",
@@ -86,6 +88,18 @@ pub struct ProjectInfo {
     pub can_up: bool,
 }
 
+/// O que a UI vê da configuração. Senhas não existem aqui.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SettingsView {
+    pub theme: Theme,
+    pub close_to_tray: bool,
+    pub favorites: Vec<String>,
+    pub registries: Vec<Registry>,
+    pub path: String,
+    pub error: Option<String>,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Serialize)]
 #[serde(rename_all = "lowercase")]
 pub enum LogStream {
@@ -128,6 +142,10 @@ pub enum CoreEvent {
         lines: Vec<LogLine>,
         /// Linhas descartadas por excesso antes destas.
         dropped: usize,
+    },
+    Terminal {
+        sub_id: u32,
+        text: String,
     },
     Stats(StatsSample),
     Pull(PullProgress),

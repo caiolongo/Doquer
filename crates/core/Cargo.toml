@@ -7,10 +7,12 @@ publish.workspace = true
 [dependencies]
 bollard = { version = "0.21.1", features = ["ssl"] }
 futures-util = "0.3"
+keyring = { version = "3", features = ["windows-native"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 thiserror = "2"
 time = { version = "0.3", features = ["parsing"] }
+toml = "1"
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "sync", "time", "process", "io-util"] }
 
 [dev-dependencies]

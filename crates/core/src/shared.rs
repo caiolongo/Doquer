@@ -12,26 +12,35 @@ use crate::{
     CoreError, CoreEvent,
     compose::Projects,
     model::{EngineStatus, Snapshot},
+    settings::Store,
+    terminal::Terminal,
 };
+
+struct Stream {
+    task: AbortHandle,
+    terminal: Option<Terminal>,
+}
 
 struct Inner {
     /// Só existe enquanto o engine está Online.
     docker: Option<Docker>,
     snapshot: Snapshot,
-    streams: HashMap<u32, AbortHandle>,
+    streams: HashMap<u32, Stream>,
 }
 
 #[derive(Clone)]
 pub struct Shared {
     inner: Arc<Mutex<Inner>>,
     pub projects: Arc<tokio::sync::Mutex<Projects>>,
+    pub settings: Arc<Store>,
     pub tx: mpsc::Sender<CoreEvent>,
 }
 
 impl Shared {
-    pub fn new(tx: mpsc::Sender<CoreEvent>) -> Self {
+    pub fn new(settings: Arc<Store>, tx: mpsc::Sender<CoreEvent>) -> Self {
         Self {
-            projects: Arc::default(),
+            projects: Arc::new(Projects::new(settings.get().projects).into()),
+            settings,
             inner: Arc::new(Mutex::new(Inner {
                 docker: None,
                 snapshot: Snapshot {
@@ -88,19 +97,24 @@ impl Shared {
 
     pub fn cancel(&self, id: u32) {
         if let Some(stream) = self.lock().streams.remove(&id) {
-            stream.abort();
+            stream.task.abort();
         }
     }
 
     pub fn cancel_all(&self) {
         for (_, stream) in self.lock().streams.drain() {
-            stream.abort();
+            stream.task.abort();
         }
+    }
+
+    /// Fala com um terminal aberto; ignora um que já acabou.
+    pub fn terminal<T>(&self, id: u32, f: impl FnOnce(&Terminal) -> T) -> Option<T> {
+        self.lock().streams.get(&id)?.terminal.as_ref().map(f)
     }
 
     /// Roda `task` até ela acabar ou alguém cancelar. No fim natural, avisa a UI.
     /// O id é escolhido por quem chama, para que nenhum evento chegue antes dele.
-    pub fn spawn<F, T>(&self, id: u32, task: T) -> Result<(), CoreError>
+    pub fn spawn<F, T>(&self, id: u32, terminal: Option<Terminal>, task: T) -> Result<(), CoreError>
     where
         F: Future<Output = Result<(), CoreError>> + Send + 'static,
         T: FnOnce(Docker, mpsc::Sender<CoreEvent>) -> F,
@@ -121,7 +135,8 @@ impl Shared {
             shared.lock().streams.remove(&id);
             let _ = shared.tx.send(CoreEvent::Ended { sub_id: id, error }).await;
         });
-        inner.streams.insert(id, handle.abort_handle());
+        let task = handle.abort_handle();
+        inner.streams.insert(id, Stream { task, terminal });
         Ok(())
     }
 }
@@ -133,18 +148,22 @@ mod tests {
     #[tokio::test]
     async fn streams_need_an_engine_and_die_with_it() {
         let (tx, mut rx) = mpsc::channel(4);
-        let shared = Shared::new(tx);
+        let store = Store::open("nao-existe.toml".into());
+        let shared = Shared::new(store.into(), tx);
         let forever = |_, _| std::future::pending();
-        assert!(matches!(shared.spawn(1, forever), Err(CoreError::Offline)));
+        assert!(matches!(
+            shared.spawn(1, None, forever),
+            Err(CoreError::Offline)
+        ));
 
         let docker = Docker::connect_with_host("npipe:////./pipe/nao-existe").unwrap();
         shared.connected(docker);
-        shared.spawn(1, forever).unwrap();
+        shared.spawn(1, None, forever).unwrap();
         assert!(matches!(
-            shared.spawn(1, forever),
+            shared.spawn(1, None, forever),
             Err(CoreError::Invalid { .. })
         ));
-        shared.spawn(2, |_, _| async { Ok(()) }).unwrap();
+        shared.spawn(2, None, |_, _| async { Ok(()) }).unwrap();
         assert_eq!(
             rx.recv().await,
             Some(CoreEvent::Ended {

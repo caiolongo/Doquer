@@ -1,7 +1,13 @@
 //! Comandos finos: o núcleo valida e executa; aqui só se traduz o erro para texto.
 
-use doquer_core::{CoreError, CoreHandle, model::Snapshot};
-use tauri::State;
+use doquer_core::{
+    CoreError, CoreHandle,
+    model::{SettingsView, Snapshot},
+    settings::Theme,
+};
+use tauri::{AppHandle, State};
+
+use crate::{autostart, tray};
 
 type Core<'a> = State<'a, CoreHandle>;
 type Result<T = ()> = std::result::Result<T, String>;
@@ -90,4 +96,93 @@ pub async fn network_remove(core: Core<'_>, id: String) -> Result {
 #[tauri::command]
 pub async fn compose(core: Core<'_>, name: String, action: String) -> Result {
     core.compose(&name, &action).await.map_err(text)
+}
+
+#[tauri::command]
+pub async fn project_forget(core: Core<'_>, name: String) -> Result {
+    core.project_forget(&name).await.map_err(text)
+}
+
+#[tauri::command]
+pub async fn engine_start(core: Core<'_>) -> Result {
+    core.engine_start().await.map_err(text)
+}
+
+#[tauri::command]
+pub async fn terminal_open(
+    core: Core<'_>,
+    sub_id: u32,
+    id: String,
+    cols: u16,
+    rows: u16,
+) -> Result {
+    core.terminal_open(sub_id, id, cols, rows).map_err(text)
+}
+
+// Síncronos: os comandos síncronos rodam em ordem, então as teclas não se embaralham.
+#[tauri::command]
+pub fn terminal_input(core: Core, sub_id: u32, data: String) -> Result {
+    core.terminal_input(sub_id, data).map_err(text)
+}
+
+#[tauri::command]
+pub fn terminal_resize(core: Core, sub_id: u32, cols: u16, rows: u16) -> Result {
+    core.terminal_resize(sub_id, cols, rows).map_err(text)
+}
+
+#[tauri::command]
+pub fn terminal_ack(core: Core, sub_id: u32, bytes: usize) {
+    core.terminal_ack(sub_id, bytes);
+}
+
+#[tauri::command]
+pub fn settings_get(core: Core) -> SettingsView {
+    core.settings()
+}
+
+#[tauri::command]
+pub fn set_preferences(core: Core, theme: Theme, close_to_tray: bool) -> Result<SettingsView> {
+    core.set_preferences(theme, close_to_tray).map_err(text)?;
+    Ok(core.settings())
+}
+
+#[tauri::command]
+pub fn set_favorite(
+    app: AppHandle,
+    core: Core,
+    name: String,
+    favorite: bool,
+) -> Result<SettingsView> {
+    core.set_favorite(&name, favorite).map_err(text)?;
+    tray::refresh(&app);
+    Ok(core.settings())
+}
+
+#[tauri::command]
+pub fn registry_login(
+    core: Core,
+    host: String,
+    username: String,
+    password: String,
+) -> Result<SettingsView> {
+    core.registry_login(&host, &username, &password)
+        .map_err(text)?;
+    Ok(core.settings())
+}
+
+#[tauri::command]
+pub fn registry_logout(core: Core, host: String) -> Result<SettingsView> {
+    core.registry_logout(&host).map_err(text)?;
+    Ok(core.settings())
+}
+
+#[tauri::command]
+pub fn autostart_get() -> bool {
+    autostart::enabled()
+}
+
+#[tauri::command]
+pub fn autostart_set(on: bool) -> Result<bool> {
+    autostart::set(on)?;
+    Ok(autostart::enabled())
 }

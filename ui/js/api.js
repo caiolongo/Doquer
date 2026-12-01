@@ -18,6 +18,19 @@ export const volumeRemove = (name) => invoke("volume_remove", { name });
 export const networkRemove = (id) => invoke("network_remove", { id });
 export const compose = (name, action) => invoke("compose", { name, action });
 
+export const projectForget = (name) => invoke("project_forget", { name });
+export const engineStart = () => invoke("engine_start");
+export const settingsGet = () => invoke("settings_get");
+export const setPreferences = (theme, closeToTray) => invoke("set_preferences", { theme, closeToTray });
+export const setFavorite = (name, favorite) => invoke("set_favorite", { name, favorite });
+export const registryLogin = (host, username, password) => invoke("registry_login", { host, username, password });
+export const registryLogout = (host) => invoke("registry_logout", { host });
+export const autostart = () => invoke("autostart_get");
+export const autostartSet = (on) => invoke("autostart_set", { on });
+export const terminalInput = (subId, data) => invoke("terminal_input", { subId, data });
+export const terminalResize = (subId, cols, rows) => invoke("terminal_resize", { subId, cols, rows });
+export const terminalAck = (subId, bytes) => invoke("terminal_ack", { subId, bytes });
+
 export const on = (event, fn) => listen(event, (e) => fn(e.payload));
 
 // O id nasce aqui, e não na resposta do Rust, para nenhum evento chegar antes dele.
@@ -29,10 +42,10 @@ const streams = new Map();
  * @param {string} command
  * @param {string} idName nome do parâmetro do id no comando
  * @param {object} args
- * @param {{data: (p: any) => void, ended?: (error: string|null) => void}} handlers
+ * @param {{data: (p: any) => void, started?: (id: number, done: Promise<void>) => void, ended?: (error: string|null) => void}} handlers
  * @returns {() => void} cancela o stream
  */
-export function subscribe(command, idName, args, { data, ended }) {
+export function subscribe(command, idName, args, { data, ended, started: onId }) {
   const id = ++lastId;
   streams.set(id, { data, ended: (p) => ended?.(p.error) });
   const started = invoke(command, { ...args, [idName]: id }).catch((error) => {
@@ -40,6 +53,7 @@ export function subscribe(command, idName, args, { data, ended }) {
     streams.delete(id);
     stream?.ended({ error: String(error) });
   });
+  onId?.(id, started);
   return () => {
     // Só cancela depois de assinar; na ordem inversa, o stream ficaria vivo.
     if (streams.delete(id)) started.then(() => invoke("stream_unsubscribe", { subId: id }));
@@ -56,6 +70,7 @@ export function forgetStreams(reason) {
 export async function listenStreams() {
   await Promise.all([
     on("logs://line", (p) => streams.get(p.subId)?.data(p)),
+    on("terminal://data", (p) => streams.get(p.subId)?.data(p)),
     on("stats://sample", (p) => streams.get(p.subId)?.data(p)),
     on("pull://progress", (p) => streams.get(p.pullId)?.data(p)),
     on("stream://ended", (p) => {

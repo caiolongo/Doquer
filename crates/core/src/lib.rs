@@ -8,9 +8,12 @@ mod images;
 mod keepalive;
 pub mod model;
 mod networks;
+mod registry;
+pub mod settings;
 mod shared;
 mod streams;
 mod supervisor;
+mod terminal;
 pub mod validate;
 mod volumes;
 
@@ -20,6 +23,7 @@ pub use model::CoreEvent;
 
 use std::sync::Arc;
 
+use settings::{Registry, Store, Theme};
 use shared::Shared;
 use tokio::{
     sync::{Notify, mpsc},
@@ -44,9 +48,9 @@ impl Drop for CoreHandle {
 }
 
 /// Precisa ser chamado dentro de um runtime do tokio.
-pub fn start(config: Config, events: mpsc::Sender<CoreEvent>) -> CoreHandle {
+pub fn start(config: Config, settings: Arc<Store>, events: mpsc::Sender<CoreEvent>) -> CoreHandle {
     let reconnect = Arc::new(Notify::new());
-    let shared = Shared::new(events);
+    let shared = Shared::new(settings, events);
     let distro = config.wsl_distro.clone();
     let task = tokio::spawn(supervisor::run(config, shared.clone(), reconnect.clone()));
     CoreHandle {
@@ -69,6 +73,10 @@ impl CoreHandle {
     pub fn attach(&self) -> model::Snapshot {
         self.shared.cancel_all();
         self.shared.snapshot()
+    }
+
+    pub fn containers(&self) -> Vec<model::ContainerInfo> {
+        self.shared.snapshot().containers
     }
 
     pub async fn container_start(&self, id: &str) -> Result<()> {
@@ -120,14 +128,14 @@ impl CoreHandle {
     pub fn logs_subscribe(&self, sub_id: u32, id: String, tail: u32) -> Result<()> {
         validate::container_id(&id)?;
         validate::log_tail(tail)?;
-        self.shared.spawn(sub_id, |docker, tx| async move {
+        self.shared.spawn(sub_id, None, |docker, tx| async move {
             streams::logs(docker, &tx, sub_id, &id, tail).await
         })
     }
 
     pub fn stats_subscribe(&self, sub_id: u32, id: String) -> Result<()> {
         validate::container_id(&id)?;
-        self.shared.spawn(sub_id, |docker, tx| async move {
+        self.shared.spawn(sub_id, None, |docker, tx| async move {
             streams::stats(docker, &tx, sub_id, &id).await
         })
     }
@@ -138,8 +146,9 @@ impl CoreHandle {
 
     pub fn image_pull(&self, pull_id: u32, reference: String) -> Result<()> {
         validate::image_reference(&reference)?;
-        self.shared.spawn(pull_id, |docker, tx| async move {
-            streams::pull(docker, &tx, pull_id, &reference).await
+        let credentials = registry::credentials(&self.shared.settings.get(), &reference)?;
+        self.shared.spawn(pull_id, None, |docker, tx| async move {
+            streams::pull(docker, &tx, pull_id, &reference, credentials).await
         })
     }
 
@@ -151,5 +160,116 @@ impl CoreHandle {
     /// Remove as imagens sem tag e sem uso. Devolve os bytes liberados.
     pub async fn images_prune(&self) -> Result<i64> {
         images::prune(&self.shared.docker()?).await
+    }
+
+    /// Esquece um projeto derrubado.
+    pub async fn project_forget(&self, name: &str) -> Result<()> {
+        validate::compose_project(name)?;
+        let list = {
+            let mut projects = self.shared.projects.lock().await;
+            projects.forget(name);
+            let saved = projects.to_save();
+            self.shared.settings.update(|s| s.projects = saved)?;
+            projects.list()
+        };
+        self.shared.publish(CoreEvent::Projects(list)).await;
+        Ok(())
+    }
+
+    /// Liga a distro e o engine e conecta.
+    pub async fn engine_start(&self) -> Result<()> {
+        let distro = self.distro.as_deref().ok_or(CoreError::NotLocal)?;
+        keepalive::start_engine(distro).await?;
+        self.reconnect();
+        Ok(())
+    }
+
+    pub fn terminal_open(&self, sub_id: u32, id: String, cols: u16, rows: u16) -> Result<()> {
+        validate::container_id(&id)?;
+        validate::terminal_size(cols, rows)?;
+        let (terminal, ends) = terminal::pair();
+        let _ = terminal
+            .input
+            .try_send(terminal::Input::Resize { cols, rows });
+        self.shared
+            .spawn(sub_id, Some(terminal), |docker, tx| async move {
+                terminal::run(docker, &tx, sub_id, &id, ends).await
+            })
+    }
+
+    /// Síncrono de propósito: as teclas entram na ordem em que foram digitadas.
+    pub fn terminal_input(&self, sub_id: u32, data: String) -> Result<()> {
+        if data.len() > terminal::MAX_INPUT {
+            return Err(CoreError::Invalid {
+                field: "entrada do terminal",
+            });
+        }
+        self.terminal_send(sub_id, terminal::Input::Data(data))
+    }
+
+    pub fn terminal_resize(&self, sub_id: u32, cols: u16, rows: u16) -> Result<()> {
+        validate::terminal_size(cols, rows)?;
+        self.terminal_send(sub_id, terminal::Input::Resize { cols, rows })
+    }
+
+    fn terminal_send(&self, sub_id: u32, input: terminal::Input) -> Result<()> {
+        let sent = self.shared.terminal(sub_id, |t| t.input.try_send(input));
+        match sent {
+            Some(Err(_)) => Err(CoreError::TerminalBusy),
+            _ => Ok(()),
+        }
+    }
+
+    pub fn terminal_ack(&self, sub_id: u32, bytes: usize) {
+        self.shared.terminal(sub_id, |t| t.ack(bytes));
+    }
+
+    pub fn settings(&self) -> model::SettingsView {
+        self.shared.settings.view()
+    }
+
+    pub fn set_preferences(&self, theme: Theme, close_to_tray: bool) -> Result<()> {
+        self.shared.settings.update(|s| {
+            s.theme = theme;
+            s.close_to_tray = close_to_tray;
+        })
+    }
+
+    pub fn set_favorite(&self, name: &str, favorite: bool) -> Result<()> {
+        validate::container_name(name)?;
+        self.shared.settings.update(|s| {
+            s.favorites.retain(|n| n != name);
+            if favorite {
+                s.favorites.push(name.into());
+                s.favorites.sort();
+            }
+        })
+    }
+
+    /// Guarda a senha no cofre. A API do engine não é consultada: uma senha errada só
+    /// aparece no primeiro pull.
+    pub fn registry_login(&self, host: &str, username: &str, password: &str) -> Result<()> {
+        validate::registry(host)?;
+        validate::registry_user(username)?;
+        validate::registry_password(password)?;
+        let host = registry::canonical(host);
+        // Config primeiro: se ela não puder ser gravada, nenhuma senha fica solta no cofre.
+        self.shared.settings.update(|s| {
+            s.registries.retain(|r| r.host != host);
+            s.registries.push(Registry {
+                host: host.into(),
+                username: username.into(),
+            });
+            s.registries.sort_by(|a, b| a.host.cmp(&b.host));
+        })?;
+        registry::save(host, password)
+    }
+
+    pub fn registry_logout(&self, host: &str) -> Result<()> {
+        validate::registry(host)?;
+        registry::delete(host)?;
+        self.shared
+            .settings
+            .update(|s| s.registries.retain(|r| r.host != host))
     }
 }

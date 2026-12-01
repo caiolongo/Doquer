@@ -1,5 +1,6 @@
 :root {
   color-scheme: light dark;
+  --is-dark: 0;
   --bg: light-dark(#ffffff, #16181d);
   --side: light-dark(#f3f4f7, #1c1f26);
   --line: light-dark(#dfe2e8, #2d323c);
@@ -12,6 +13,12 @@
   font: 14px/1.45 "Segoe UI", system-ui, sans-serif;
   color: var(--text);
   background: var(--bg);
+}
+
+:root[data-theme="light"] { color-scheme: light; }
+:root[data-theme="dark"] { color-scheme: dark; --is-dark: 1; }
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) { --is-dark: 1; }
 }
 
 * { box-sizing: border-box; }
@@ -76,7 +83,7 @@ main {
 h1 { font-size: 18px; margin: 0; overflow-wrap: anywhere; }
 h2 { font-size: 16px; margin: 0 0 10px; }
 
-button, input {
+button, input, select {
   font: inherit;
   color: inherit;
   border: 1px solid var(--line);
@@ -220,3 +227,26 @@ dialog menu { display: flex; justify-content: flex-end; gap: 8px; margin: 16px 0
 
 .content section section { display: flex; flex-direction: column; flex: 1; min-height: 0; }
 pre.logs { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+
+.term-host {
+  flex: 1;
+  min-height: 0;
+  padding: 8px;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--side);
+}
+.term-host .xterm { height: 100%; }
+.term-host .xterm .xterm-viewport { background: transparent; }
+
+.star { border: 0; background: none; padding: 0 6px 0 0; color: var(--dim); }
+.star::before { content: "\2606"; }
+.star.on { color: var(--warn); }
+.star.on::before { content: "\2605"; }
+
+.settings { gap: 10px; }
+.settings h2 { margin: 14px 0 0; }
+.settings p { margin: 0; }
+.option { display: flex; gap: 10px; align-items: baseline; }
+.option small { display: block; }

@@ -183,6 +183,8 @@ async fn load(
         let mut projects = shared.projects.lock().await;
         // Um inspect lento não derruba a conexão; o que faltar fica para a próxima recarga.
         let _ = tokio::time::timeout(CALL_TIMEOUT, projects.refresh(docker, &containers)).await;
+        // Sem conseguir gravar (a UI mostra o motivo), os projetos valem só nesta sessão.
+        let _ = shared.settings.update(|s| s.projects = projects.to_save());
         projects.list()
     };
     let used_by = containers::count_by_image(&containers);

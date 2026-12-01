@@ -4,6 +4,7 @@ use std::{collections::HashMap, time::Duration};
 
 use bollard::{
     Docker,
+    auth::DockerCredentials,
     container::LogOutput,
     models::{ContainerCpuStats, ContainerStatsResponse, CreateImageInfo},
     query_parameters::{CreateImageOptionsBuilder, LogsOptionsBuilder, StatsOptionsBuilder},
@@ -240,11 +241,12 @@ pub async fn pull(
     tx: &Events,
     sub_id: u32,
     reference: &str,
+    credentials: Option<DockerCredentials>,
 ) -> Result<(), CoreError> {
     let options = CreateImageOptionsBuilder::new()
         .from_image(&with_tag(reference))
         .build();
-    let stream = docker.create_image(Some(options), None, None);
+    let stream = docker.create_image(Some(options), None, credentials);
     futures_util::pin_mut!(stream);
     // Só o último estado de cada camada interessa; o engine manda dezenas por segundo.
     let mut layers: HashMap<String, PullProgress> = HashMap::new();

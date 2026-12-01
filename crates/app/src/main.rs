@@ -1,20 +1,38 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod autostart;
 mod commands;
+mod tray;
 
-use doquer_core::{Config, CoreEvent};
+use std::sync::Arc;
+
+use doquer_core::{
+    Config, CoreEvent, CoreHandle,
+    settings::{Store, data_dir},
+};
 use serde_json::json;
-use tauri::{AppHandle, Emitter, Manager, async_runtime};
+use tauri::{AppHandle, Emitter, Manager, WindowEvent, async_runtime};
 use tokio::sync::mpsc;
 
 fn main() {
     tauri::Builder::default()
+        // Abrir de novo mostra a janela que está na bandeja.
+        .plugin(tauri_plugin_single_instance::init(|app, _, _| {
+            tray::show(app);
+        }))
         .setup(|app| {
             let (tx, mut rx) = mpsc::channel(64);
-            let config = Config::from_env()?;
+            let settings = Arc::new(Store::open(data_dir()?.join("config.toml")));
+            let config = Config::load(&settings.get())?;
             // start() usa tokio::spawn e precisa do runtime do Tauri como contexto.
-            let core = async_runtime::block_on(async { doquer_core::start(config, tx) });
+            let core = async_runtime::block_on(async { doquer_core::start(config, settings, tx) });
             app.manage(core);
+            // Sem bandeja o app continua útil: fechar a janela passa a encerrar.
+            let tray = tray::create(app.handle()).is_ok();
+            let hidden = std::env::args().any(|a| a == autostart::HIDDEN);
+            if !(tray && hidden) {
+                tray::show(app.handle());
+            }
             let app = app.handle().clone();
             async_runtime::spawn(async move {
                 while let Some(event) = rx.recv().await {
@@ -22,6 +40,14 @@ fn main() {
                 }
             });
             Ok(())
+        })
+        .on_window_event(|window, event| {
+            if let WindowEvent::CloseRequested { api, .. } = event {
+                let app = window.app_handle();
+                if app.state::<CoreHandle>().settings().close_to_tray && tray::hide(app) {
+                    api.prevent_close();
+                }
+            }
         })
         .invoke_handler(tauri::generate_handler![
             commands::attach,
@@ -40,6 +66,19 @@ fn main() {
             commands::volume_remove,
             commands::network_remove,
             commands::compose,
+            commands::project_forget,
+            commands::engine_start,
+            commands::terminal_open,
+            commands::terminal_input,
+            commands::terminal_resize,
+            commands::terminal_ack,
+            commands::settings_get,
+            commands::set_preferences,
+            commands::set_favorite,
+            commands::registry_login,
+            commands::registry_logout,
+            commands::autostart_get,
+            commands::autostart_set,
         ])
         .run(tauri::generate_context!())
         .expect("erro ao iniciar o Doquer");
@@ -49,7 +88,16 @@ fn main() {
 fn forward(app: &AppHandle, event: CoreEvent) {
     let _ = match event {
         CoreEvent::Status(status) => app.emit("engine://status", status),
-        CoreEvent::Containers(list) => app.emit("containers://changed", list),
+        CoreEvent::Containers(list) => {
+            let sent = app.emit("containers://changed", list);
+            let handle = app.clone();
+            let _ = app.run_on_main_thread(move || tray::refresh(&handle));
+            sent
+        }
+        CoreEvent::Terminal { sub_id, text } => app.emit(
+            "terminal://data",
+            json!({ "subId": sub_id, "size": text.len(), "text": text }),
+        ),
         CoreEvent::Volumes(list) => app.emit("volumes://changed", list),
         CoreEvent::Networks(list) => app.emit("networks://changed", list),
         CoreEvent::Projects(list) => app.emit("projects://changed", list),
