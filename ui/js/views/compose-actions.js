@@ -1,15 +1,21 @@
 // @ts-check
 import { compose, projectForget } from "../api.js";
 import { confirmDialog, el, toast } from "../dom.js";
+import { iconButton, setLabel } from "../icons.js";
 import { online, state, whileBusy } from "../store.js";
 
-const LABELS = { up: "Subir", restart: "Reiniciar projeto", down: "Derrubar", forget: "Esquecer" };
+const LABELS = { up: "Subir", restart: "Reiniciar", down: "Derrubar", forget: "Esquecer" };
 const find = (name) => state.projects.find((p) => p.name === name);
 
 export function projectButtons(name) {
-  return Object.entries(LABELS).map(([action, text]) =>
-    el("button", { type: "button", text, "data-compose": action, "data-project": name, class: action === "down" ? "danger" : "" }),
-  );
+  const actions = /** @type {const} */ (["up", "restart", "down"]);
+  return actions.map((action) => iconButton(action, LABELS[action], { "data-compose": action, "data-project": name }));
+}
+
+/** O que dá para fazer com um projeto sem containers. */
+export function stoppedButtons(name) {
+  return ["up", "forget"].map((action) =>
+    el("button", { type: "button", class: action === "up" ? "btn primary" : "btn", text: LABELS[action], "aria-label": `${LABELS[action]} ${name}`, "data-compose": action, "data-project": name }));
 }
 
 export function updateProjectButtons(root, name, total) {
@@ -20,7 +26,8 @@ export function updateProjectButtons(root, name, total) {
     const isForget = b.dataset.compose === "forget";
     b.hidden = !project || (isForget ? total > 0 : !isUp && !total);
     b.disabled = !online() || busy || (isUp && !project?.canUp);
-    b.title = isUp && project && !project.canUp ? "Arquivo compose desconhecido ou não confiável" : "";
+    if (isUp && project && !project.canUp) setLabel(b, "Subir: arquivo compose desconhecido ou não confiável");
+    else setLabel(b, `${LABELS[b.dataset.compose]} ${name}`);
   }
 }
 
@@ -51,6 +58,7 @@ export function handleProjects(root) {
         title: `${LABELS[action]} projeto?`,
         body: bodies[action](project),
         ok: LABELS[action],
+        safe: action !== "down",
       });
       if (!answer) return;
     }

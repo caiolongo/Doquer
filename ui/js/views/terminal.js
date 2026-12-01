@@ -54,19 +54,18 @@ function allowXtermStyles() {
   };
 }
 
-const THEMES = {
-  light: { background: "#f3f4f7", foreground: "#1b1f27", cursor: "#1b1f27", selectionBackground: "#b9c6f5" },
-  dark: { background: "#1c1f26", foreground: "#e6e8ec", cursor: "#e6e8ec", selectionBackground: "#3d4d85" },
-};
+const THEME = { background: "#1d1c1b", foreground: "#e9e7e2", cursor: "#a5bbff", selectionBackground: "#3d4d85" };
 
 /** @param {string} id container */
 export async function openTerminal(id, host, onEnd) {
   const { Terminal, FitAddon } = await load();
-  const dark = getComputedStyle(document.documentElement).getPropertyValue("--is-dark").trim() === "1";
+  // O xterm mede a letra ao abrir: com a fonte ainda por carregar, as colunas sairiam erradas.
+  // Mas o terminal não pode depender dela para abrir.
+  await Promise.race([document.fonts.load('13px "Cascadia Code"').catch(() => {}), new Promise((r) => setTimeout(r, 1000))]);
   const term = new Terminal({
-    fontFamily: '"Cascadia Mono", Consolas, monospace',
+    fontFamily: '"Cascadia Code", Consolas, monospace',
     fontSize: 13,
-    theme: dark ? THEMES.dark : THEMES.light,
+    theme: THEME,
     minimumContrastRatio: 4.5,
   });
   const fit = new FitAddon();

@@ -1,6 +1,7 @@
 // @ts-check
 import { imageRemove, imagesPrune, subscribe } from "../api.js";
 import { bytes, confirmDialog, date, el, reconcile, setText, shortId, toast } from "../dom.js";
+import { iconButton, setLabel } from "../icons.js";
 import { online, state, update, whileBusy } from "../store.js";
 
 const PRUNE = "prune";
@@ -84,9 +85,9 @@ async function prune() {
 }
 
 function pullNode([reference]) {
-  return el("div", { class: "pull" },
-    el("div", { class: "bar" }, el("b", { text: reference }), el("span", { class: "dim grow" }),
-      el("button", { type: "button", text: "Cancelar", "data-cancel": reference })),
+  return el("div", { class: "pulling" },
+    el("div", { class: "row" }, el("b", { class: "clip", text: reference }), el("span", { class: "dim grow clip" }),
+      el("button", { type: "button", class: "btn", text: "Cancelar", "data-cancel": reference })),
     el("progress", { max: 1 }));
 }
 
@@ -104,31 +105,35 @@ function updatePull(node, [, pull]) {
 }
 
 const createRow = (i) =>
-  el("tr", {}, el("td"), el("td", { class: "dim", text: shortId(i.id) }), el("td"), el("td"), el("td", { class: "dim" }),
-    el("td", { class: "actions" }, el("button", { type: "button", class: "danger", text: "Remover", "data-remove": i.id })));
+  el("div", { class: "thing images" },
+    el("div", {}, el("b", { class: "clip" }), el("small", { text: shortId(i.id) })),
+    el("span", { class: "dim" }), el("span", { class: "dim" }), el("span", { class: "clip" }),
+    iconButton("remove", "Remover", { "data-remove": i.id }));
 
-function updateRow(tr, i) {
-  const [tags, , size, created, used, actions] = tr.cells;
-  setText(tags, i.tags.join(", ") || "<sem tag>");
+function updateRow(row, i) {
+  const [name, size, created, used, button] = row.children;
+  const tags = i.tags.join(", ") || "<sem tag>";
+  setText(name.firstChild, tags);
+  name.firstChild.title = tags;
   setText(size, bytes(i.size));
   setText(created, date(i.created));
   setText(used, i.containers ? `${i.containers} container(s)` : "sem uso");
-  actions.firstChild.disabled = !online() || state.busy.has(i.id);
+  setLabel(button, `Remover ${label(i)}`);
+  button.disabled = !online() || state.busy.has(i.id);
 }
 
 export function imagesView() {
-  const input = el("input", { placeholder: "nginx:alpine", "aria-label": "Imagem para baixar", spellcheck: false, required: true });
-  const pullButton = el("button", { text: "Baixar" });
-  const form = el("form", { class: "bar" }, input, pullButton);
-  const pruneButton = el("button", { type: "button", class: "danger", text: "Limpar sem uso" });
+  const input = el("input", { class: "field", placeholder: "nginx:alpine", "aria-label": "Imagem para baixar", spellcheck: false, required: true });
+  const pullButton = el("button", { class: "btn primary", text: "Baixar" });
+  const form = el("form", { class: "pull" }, input, pullButton);
+  const pruneButton = el("button", { type: "button", class: "btn danger", text: "Limpar sem uso" });
   const pullList = el("div", { class: "pulls" });
-  const body = el("tbody");
-  const head = ["Tags", "ID", "Tamanho", "Criada", "Uso", ""].map((text) => el("th", { text }));
-  const table = el("table", {}, el("thead", {}, el("tr", {}, ...head)), body);
-  const empty = el("p", { class: "empty", text: "Nenhuma imagem." });
-  const node = el("section", {},
-    el("div", { class: "bar" }, el("h1", { text: "Imagens" }), el("span", { class: "grow" }), form, pruneButton),
-    pullList, table, empty);
+  const body = el("div", { class: "list scroll" });
+  const total = el("div", { class: "dim" });
+  const empty = el("div", { class: "empty" }, el("h2", { text: "Nenhuma imagem" }), el("p", { text: "Baixe uma no campo acima." }));
+  const node = el("section", { class: "panel full" },
+    el("div", { class: "head top" }, el("div", { class: "grow" }, el("h1", { tabIndex: -1, text: "Imagens" }), total), pruneButton),
+    form, pullList, body, empty);
 
   form.addEventListener("submit", (e) => {
     e.preventDefault();
@@ -148,7 +153,8 @@ export function imagesView() {
     const count = dangling().length;
     pruneButton.disabled = !online() || !count || state.busy.has(PRUNE);
     setText(pruneButton, count ? `Limpar sem uso (${count})` : "Limpar sem uso");
-    table.hidden = !state.images.length;
+    setText(total, `${state.images.length} ${state.images.length === 1 ? "imagem" : "imagens"}`);
+    body.hidden = !state.images.length;
     empty.hidden = !!state.images.length;
     reconcile(pullList, [...pulls], ([reference]) => reference, pullNode, updatePull);
     reconcile(body, state.images, (i) => i.id, createRow, updateRow);

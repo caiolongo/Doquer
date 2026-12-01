@@ -14,30 +14,27 @@ async function save(action) {
 }
 
 export function settingsView() {
-  const error = el("p", { class: "banner offline" });
-  const theme = el("select", { "aria-label": "Tema" },
-    ...[["system", "Seguir o sistema"], ["light", "Claro"], ["dark", "Escuro"]].map(([value, text]) => el("option", { value, text })));
+  const error = el("p", { class: "error" });
   const tray = el("input", { type: "checkbox" });
   const updates = el("input", { type: "checkbox" });
   const startup = el("input", { type: "checkbox", disabled: true });
   const check = (input, title, help) =>
-    el("label", { class: "option" }, input, el("span", {}, title, el("small", { class: "dim", text: help })));
+    el("label", { class: "opt" }, el("span", { class: "grow" }, title, el("small", { text: help })), input);
 
-  const host = el("input", { placeholder: "ghcr.io", "aria-label": "Registry", required: true, spellcheck: false });
-  const user = el("input", { placeholder: "Usuário", "aria-label": "Usuário", required: true, spellcheck: false, autocomplete: "off" });
-  const password = el("input", { type: "password", placeholder: "Senha ou token", "aria-label": "Senha ou token", required: true, autocomplete: "off" });
-  const form = el("form", { class: "bar" }, host, user, password, el("button", { text: "Salvar" }));
+  const host = el("input", { class: "field", placeholder: "ghcr.io", "aria-label": "Registry", required: true, spellcheck: false });
+  const user = el("input", { class: "field", placeholder: "Usuário", "aria-label": "Usuário", required: true, spellcheck: false, autocomplete: "off" });
+  const password = el("input", { class: "field", type: "password", placeholder: "Senha ou token", "aria-label": "Senha ou token", required: true, autocomplete: "off" });
+  const form = el("form", { class: "bar" }, host, user, password, el("button", { class: "btn", text: "Salvar" }));
   const registries = el("div");
-  const hostName = el("input", { placeholder: "servidor", "aria-label": "Nome do engine", required: true, spellcheck: false });
-  const hostUrl = el("input", { placeholder: "ssh://usuario@servidor", "aria-label": "Endereço", required: true, spellcheck: false });
-  const hostForm = el("form", { class: "bar" }, hostName, hostUrl, el("button", { text: "Adicionar" }));
+  const hostName = el("input", { class: "field", placeholder: "servidor", "aria-label": "Nome do engine", required: true, spellcheck: false });
+  const hostUrl = el("input", { class: "field", placeholder: "ssh://usuario@servidor", "aria-label": "Endereço", required: true, spellcheck: false });
+  const hostForm = el("form", { class: "bar" }, hostName, hostUrl, el("button", { class: "btn", text: "Adicionar" }));
   const hosts = el("div");
   const path = el("code", { class: "dim" });
 
-  const node = el("section", { class: "settings" },
-    el("div", { class: "bar" }, el("h1", { text: "Configurações" })),
-    error,
-    el("label", { class: "option" }, el("span", { text: "Tema" }), theme),
+  const node = el("section", { class: "panel full" },
+    el("div", { class: "head top" }, el("h1", { class: "grow", tabIndex: -1, text: "Configurações" })),
+    el("div", { class: "list scroll" }, el("div", { class: "set" }, error,
     check(tray, "Fechar a janela deixa o Doquer na bandeja", "Desligado, fechar a janela encerra o app e para os containers."),
     check(startup, "Iniciar junto com o Windows", "Abre na bandeja e liga o engine no login."),
     check(updates, "Procurar versão nova ao abrir", "Só avisa. Instalar depende de você."),
@@ -48,11 +45,11 @@ export function settingsView() {
     el("h2", { text: "Registries privados" }),
     el("p", { class: "dim", text: "A senha fica no Gerenciador de Credenciais do Windows e só é usada ao baixar imagens desse registry. Ela é conferida no primeiro download. Docker Hub: docker.io" }),
     registries, form,
-    el("p", { class: "dim" }, "Arquivo: ", path));
+    el("p", { class: "dim" }, "Arquivo: ", path))));
 
+  // O app só tem o modo escuro; o tema guardado segue como está, para o config.toml continuar válido.
   const preferences = () => save(() =>
-      setPreferences({ theme: theme.value, closeToTray: tray.checked, checkUpdates: updates.checked }));
-  theme.addEventListener("change", preferences);
+      setPreferences({ theme: state.settings.theme, closeToTray: tray.checked, checkUpdates: updates.checked }));
   tray.addEventListener("change", preferences);
   updates.addEventListener("change", preferences);
   hostForm.addEventListener("submit", (e) => {
@@ -111,17 +108,16 @@ export function settingsView() {
     if (!s) return;
     error.hidden = !s.error;
     if (s.error) setText(error, `O arquivo de configuração tem um erro e não será alterado. Corrija e reabra o app. ${s.error}`);
-    theme.value = s.theme;
     tray.checked = s.closeToTray;
     updates.checked = s.checkUpdates;
     reconcile(hosts, s.hosts, (h) => h.name,
-      (h) => el("div", { class: "bar" }, el("b", { text: h.name }), el("span", { class: "dim grow" }),
-        el("button", { type: "button", class: "danger", text: "Remover", "data-host": h.name })),
+      (h) => el("div", { class: "bar" }, el("b", { class: "clip", text: h.name }), el("span", { class: "dim clip" }),
+        el("button", { type: "button", class: "btn danger", text: "Remover", "data-host": h.name })),
       (row, h) => setText(row.children[1], h.url));
     setText(path, s.path);
     reconcile(registries, s.registries, (r) => r.host,
-      (r) => el("div", { class: "bar" }, el("b", { text: r.host }), el("span", { class: "dim grow" }),
-        el("button", { type: "button", class: "danger", text: "Sair", "data-logout": r.host })),
+      (r) => el("div", { class: "bar" }, el("b", { class: "clip", text: r.host }), el("span", { class: "dim clip" }),
+        el("button", { type: "button", class: "btn danger", text: "Sair", "data-logout": r.host })),
       (row, r) => setText(row.children[1], r.username));
   }
   return { node, render };

@@ -53,6 +53,7 @@ fn main() {
         })
         .invoke_handler(tauri::generate_handler![
             commands::attach,
+            commands::window_action,
             commands::engine_reconnect,
             commands::container_start,
             commands::container_stop,

@@ -67,7 +67,7 @@ export const date = (seconds) => dateFormat.format(new Date(seconds * 1000));
 export const shortId = (id) => id.replace("sha256:", "").slice(0, 12);
 
 export function toast(message, kind = "error") {
-  const close = el("button", { type: "button", class: "link", text: "Fechar" });
+  const close = el("button", { type: "button", class: "btn", text: "Fechar" });
   const node = el("div", { class: `toast ${kind}` }, el("span", { text: String(message) }), close);
   close.addEventListener("click", () => node.remove());
   document.getElementById("toasts")?.append(node);
@@ -75,15 +75,16 @@ export function toast(message, kind = "error") {
 }
 
 /**
- * @param {{title: string, body: (Node|string)[], ok: string, force?: string}} options
+ * @param {{title: string, body: (Node|string)[], ok: string, force?: string, safe?: boolean}} options `safe`: nada se perde, então o botão não é vermelho
  * @returns {Promise<{force: boolean} | null>} null quando o usuário desistiu
  */
-export function confirmDialog({ title, body, ok, force }) {
+export function confirmDialog({ title, body, ok, force, safe }) {
   const dialog = /** @type {HTMLDialogElement} */ (document.getElementById("confirm"));
   const find = (selector) => /** @type {any} */ (dialog.querySelector(selector));
   find("#confirm-title").textContent = title;
   find("#confirm-body").replaceChildren(...body);
   find("button[value=ok]").textContent = ok;
+  find("button[value=ok]").className = safe ? "btn primary" : "btn kill";
   find("#confirm-force").hidden = !force;
   find("#confirm-force span").textContent = force ?? "";
   const check = find("#confirm-force input");

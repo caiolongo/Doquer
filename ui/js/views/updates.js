@@ -12,7 +12,7 @@ export async function checkAtStart() {
 
 export function updatesPanel() {
   const text = el("span", { class: "grow dim" });
-  const button = el("button", { type: "button", text: "Procurar atualização", disabled: true });
+  const button = el("button", { type: "button", class: "btn", text: "Procurar atualização", disabled: true });
   const node = el("div", { class: "bar" }, text, button);
   updateEnabled().then((enabled) => {
     button.disabled = !enabled;

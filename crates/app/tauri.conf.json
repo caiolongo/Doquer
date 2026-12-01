@@ -5,7 +5,7 @@
   "build": { "frontendDist": "../../ui" },
   "app": {
     "withGlobalTauri": true,
-    "windows": [{ "title": "Doquer", "width": 1100, "height": 720, "minWidth": 720, "minHeight": 480, "visible": false }],
+    "windows": [{ "title": "Doquer", "width": 1100, "height": 720, "minWidth": 720, "minHeight": 480, "visible": false, "decorations": false, "theme": "Dark", "backgroundColor": "#0e0e0d" }],
     "security": {
       "csp": "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src ipc: http://ipc.localhost; object-src 'none'; base-uri 'none'; frame-ancestors 'none'"
     }

@@ -215,3 +215,18 @@ pub async fn host_remove(core: Core<'_>, name: String) -> Result<SettingsView> {
 pub async fn engine_setup(core: Core<'_>) -> Result {
     core.engine_setup().await.map_err(text)
 }
+
+/// A barra de título é da UI. Um comando com ações fixas, em vez de liberar a API de janelas.
+#[tauri::command]
+pub fn window_action(window: tauri::WebviewWindow, action: &str) -> Result {
+    match action {
+        "drag" => window.start_dragging(),
+        "minimize" => window.minimize(),
+        "maximize" if window.is_maximized().unwrap_or(false) => window.unmaximize(),
+        "maximize" => window.maximize(),
+        // Passa por CloseRequested: a preferência da bandeja continua valendo.
+        "close" => window.close(),
+        _ => return Err("ação de janela desconhecida".into()),
+    }
+    .map_err(|e| e.to_string())
+}

@@ -5,10 +5,11 @@ import { state } from "../store.js";
 
 /** @param {HTMLElement} badge */
 export function engineStatus(badge) {
+  const label = /** @type {HTMLElement} */ (badge.querySelector("small"));
   const text = el("p");
-  const retry = el("button", { type: "button", text: "Reconectar" });
+  const retry = el("button", { type: "button", class: "btn", text: "Reconectar" });
   retry.addEventListener("click", () => engineReconnect());
-  const start = el("button", { type: "button", text: "Iniciar engine" });
+  const start = el("button", { type: "button", class: "btn primary", text: "Iniciar engine" });
   let starting = false;
   start.addEventListener("click", async () => {
     starting = true;
@@ -17,7 +18,7 @@ export function engineStatus(badge) {
     starting = false;
     render();
   });
-  const setup = el("button", { type: "button", text: "Configurar engine" });
+  const setup = el("button", { type: "button", class: "btn primary", text: "Configurar engine" });
   setup.addEventListener("click", async () => {
     const answer = await confirmDialog({
       title: "Configurar o engine?",
@@ -38,7 +39,7 @@ export function engineStatus(badge) {
     starting = false;
     render();
   });
-  const banner = el("div", { class: "banner", hidden: true }, text, setup, start, retry);
+  const banner = el("div", { class: "alert", hidden: true }, el("h2", { text: "Configure o engine" }), text, retry, setup, start);
   let timer = 0;
   let needsSetup = false; // continua valendo entre as tentativas
 
@@ -56,9 +57,8 @@ export function engineStatus(badge) {
     const isOnline = s.kind === "online";
     badge.className = s.kind;
     badge.title = isOnline ? s.host : "";
-    setText(badge, isOnline ? (state.host === "local" ? `Engine ${s.version}` : `${state.host} · ${s.version}`) : s.kind === "offline" ? "Offline" : "Conectando…");
+    setText(label, isOnline ? (state.host === "local" ? `Engine ${s.version}` : `${state.host} · ${s.version}`) : s.kind === "offline" ? "Offline" : "Conectando…");
     banner.hidden = isOnline;
-    banner.classList.toggle("offline", s.kind === "offline");
     retry.hidden = s.kind !== "offline";
     if (s.kind === "offline") needsSetup = !!s.needsSetup;
     else if (isOnline) needsSetup = false;
@@ -67,7 +67,7 @@ export function engineStatus(badge) {
     start.hidden = isOnline || needsSetup || state.host !== "local";
     start.disabled = starting;
     setText(start, starting ? "Iniciando…" : "Iniciar engine");
-    if (!isOnline) setText(text, message());
+    if (!isOnline) setText(text, (text.title = message()));
     // O relógio só anda enquanto há uma contagem na tela.
     if (s.kind === "offline") timer ||= window.setInterval(() => setText(text, message()), 1000);
     else {
@@ -76,5 +76,5 @@ export function engineStatus(badge) {
     }
   }
   render();
-  return { banner, render };
+  return { banner, render, needsSetup: () => needsSetup && state.status.kind !== "online" && state.host === "local" };
 }

@@ -1,6 +1,7 @@
 // @ts-check
 import { volumeRemove } from "../api.js";
 import { confirmDialog, el, reconcile, setText, shortId, toast } from "../dom.js";
+import { iconButton, setLabel } from "../icons.js";
 import { online, state, whileBusy } from "../store.js";
 
 const CLEAN = "volumes-clean";
@@ -47,26 +48,26 @@ async function clean() {
 }
 
 const createRow = (v) =>
-  el("tr", {}, el("td", { title: v.name, text: label(v) }), el("td", { class: "dim", text: v.driver }), el("td"), el("td"),
-    el("td", { class: "actions" }, el("button", { type: "button", class: "danger", text: "Apagar", "data-remove": v.name })));
+  el("div", { class: "thing" },
+    el("div", {}, el("b", { class: "clip", title: v.name, text: label(v) }), el("small", { text: v.driver })),
+    el("span", { class: "dim clip" }), el("span", { class: "clip" }), iconButton("remove", "Apagar", { "data-remove": v.name }));
 
-function updateRow(tr, v) {
-  const [, , project, used, actions] = tr.cells;
-  setText(project, v.composeProject ?? "");
+function updateRow(row, v) {
+  const [, project, used, button] = row.children;
+  setText(project, v.composeProject ?? "Sem projeto");
   setText(used, v.usedBy.join(", ") || "sem uso");
-  const button = actions.firstChild;
+  used.title = used.textContent;
   button.disabled = !online() || v.usedBy.length > 0 || state.busy.has(`v:${v.name}`) || state.busy.has(CLEAN);
-  button.title = v.usedBy.length ? "Em uso: remova os containers antes" : "";
+  setLabel(button, v.usedBy.length ? `${label(v)} está em uso: remova os containers antes` : `Apagar ${label(v)}`);
 }
 
 export function volumesView() {
-  const cleanButton = el("button", { type: "button", class: "danger" });
-  const body = el("tbody");
-  const head = ["Nome", "Driver", "Projeto", "Usado por", ""].map((text) => el("th", { text }));
-  const table = el("table", {}, el("thead", {}, el("tr", {}, ...head)), body);
-  const empty = el("p", { class: "empty", text: "Nenhum volume." });
-  const node = el("section", {},
-    el("div", { class: "bar" }, el("h1", { text: "Volumes" }), el("span", { class: "grow" }), cleanButton), table, empty);
+  const cleanButton = el("button", { type: "button", class: "btn danger" });
+  const body = el("div", { class: "list scroll" });
+  const total = el("div", { class: "dim" });
+  const empty = el("div", { class: "empty" }, el("h2", { text: "Nenhum volume" }), el("p", { text: "Os volumes dos seus containers aparecem aqui." }));
+  const node = el("section", { class: "panel full" },
+    el("div", { class: "head top" }, el("div", { class: "grow" }, el("h1", { tabIndex: -1, text: "Volumes" }), total), cleanButton), body, empty);
   cleanButton.addEventListener("click", clean);
   node.addEventListener("click", (e) => {
     const name = e.target.closest("button[data-remove]")?.dataset.remove;
@@ -77,7 +78,8 @@ export function volumesView() {
     const count = unused().length;
     cleanButton.disabled = !online() || !count || state.busy.has(CLEAN);
     setText(cleanButton, count ? `Apagar anônimos sem uso (${count})` : "Apagar anônimos sem uso");
-    table.hidden = !state.volumes.length;
+    setText(total, `${state.volumes.length} ${state.volumes.length === 1 ? "volume" : "volumes"}`);
+    body.hidden = !state.volumes.length;
     empty.hidden = !!state.volumes.length;
     reconcile(body, state.volumes, (v) => v.name, createRow, updateRow);
   }

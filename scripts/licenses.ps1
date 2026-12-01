@@ -62,6 +62,8 @@ foreach ($p in $data.crates.package | Sort-Object name, version) {
 if ($missing) { throw "sem o texto da licenca (ponha em scripts\licenses): $($missing -join ', ')" }
 Add-Text 'Microsoft Edge WebView2 SDK 1.0.3800.47' (Read-Text 'scripts\licenses\microsoft-webview2.txt')
 Add-Text 'xterm.js 6.0.0 e @xterm/addon-fit 0.11.0' (Read-Text 'ui\vendor\xterm\LICENSE')
+Add-Text 'Fonte Geist' (Read-Text 'ui\vendor\fonts\LICENSE-geist')
+Add-Text 'Fonte Cascadia Code' (Read-Text 'ui\vendor\fonts\LICENSE-cascadia-code')
 [IO.File]::WriteAllText("$out\LICENCAS-TERCEIROS.txt", $text.ToString().Replace("`n", "`r`n"), $utf8)
 
 Copy-Item LICENSE "$out\LICENSE.txt"

@@ -27,6 +27,8 @@ export const setPreferences = (preferences) => invoke("set_preferences", prefere
 export const hostSelect = (name) => invoke("host_select", { name });
 export const hostAdd = (name, url) => invoke("host_add", { name, url });
 export const hostRemove = (name) => invoke("host_remove", { name });
+/** @param {"drag" | "minimize" | "maximize" | "close"} action */
+export const windowAction = (action) => invoke("window_action", { action });
 export const updateEnabled = () => invoke("update_enabled");
 export const updateCheck = () => invoke("update_check");
 export const updateInstall = () => invoke("update_install");
