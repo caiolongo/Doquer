@@ -2,6 +2,8 @@
 import { attach, forgetStreams, listenStreams, on, settingsGet } from "./api.js";
 import { toast } from "./dom.js";
 import { state, update, watch } from "./store.js";
+import { hostPicker } from "./views/host-picker.js";
+import { checkAtStart } from "./views/updates.js";
 import { engineStatus } from "./views/engine-status.js";
 import { containersView } from "./views/containers.js";
 import { containerDetailView } from "./views/container-detail.js";
@@ -15,6 +17,7 @@ const views = { containers: containersView, images: imagesView, volumes: volumes
 const app = /** @type {HTMLElement} */ (document.getElementById("app"));
 const tabs = /** @type {NodeListOf<HTMLElement>} */ (document.querySelectorAll("nav [data-view]"));
 const status = engineStatus(/** @type {HTMLElement} */ (document.getElementById("engine")));
+const host = hostPicker(/** @type {HTMLElement} */ (document.getElementById("host")));
 const content = document.createElement("div");
 content.className = "content";
 app.append(status.banner, content);
@@ -54,6 +57,7 @@ document.addEventListener("keydown", (e) => {
 watch(() => {
   document.documentElement.dataset.theme = state.settings?.theme ?? "system";
   status.render();
+  host.render();
   content.classList.toggle("stale", state.status.kind !== "online");
   current?.render();
 });
@@ -76,6 +80,13 @@ async function start() {
     listenStreams(),
     on("window://visible", (visible) => update({ visible })),
     on("app://error", (message) => toast(message)),
+    // Vem antes das listas do novo engine. O detalhe aberto era de um container do anterior.
+    on("host://changed", (name) => {
+      fresh.add("host");
+      if (current?.back) current.back();
+      forgetStreams("O engine foi trocado.");
+      update({ host: name });
+    }),
     on("engine://status", (v) => receive("status", v)),
     on("containers://changed", (v) => receive("containers", v)),
     ...["images", "volumes", "networks", "projects"].map((k) => on(`${k}://changed`, (v) => receive(k, v))),
@@ -88,4 +99,4 @@ async function start() {
   }
 }
 
-start();
+start().then(checkAtStart);

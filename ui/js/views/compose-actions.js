@@ -44,6 +44,7 @@ export function handleProjects(root) {
     const button = event.target.closest("button[data-compose]");
     const project = button && find(button.dataset.project);
     if (!project) return;
+    const { host } = state;
     const action = button.dataset.compose;
     if (bodies[action]) {
       const answer = await confirmDialog({
@@ -55,7 +56,7 @@ export function handleProjects(root) {
     }
     try {
       await whileBusy(`p:${project.name}`, () =>
-        action === "forget" ? projectForget(project.name) : compose(project.name, action));
+        action === "forget" ? projectForget(host, project.name) : compose(host, project.name, action));
     } catch (error) {
       toast(`${LABELS[action]} ${project.name}: ${error}`);
     }

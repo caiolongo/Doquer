@@ -10,7 +10,7 @@ use std::{
 
 use serde::{Deserialize, Serialize};
 
-use crate::{CoreError, compose::Project, model::SettingsView, validate};
+use crate::{CoreError, compose::Project, model::SettingsView, ssh, validate};
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -27,6 +27,18 @@ pub struct Registry {
     pub username: String,
 }
 
+/// Engine remoto.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Host {
+    pub name: String,
+    /// `ssh://[usuário@]host[:porta]`
+    pub url: String,
+}
+
+/// Nome do engine desta máquina.
+pub const LOCAL: &str = "local";
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct Settings {
@@ -39,6 +51,11 @@ pub struct Settings {
     /// Nomes, e não ids: um container recriado continua favorito.
     pub favorites: Vec<String>,
     pub registries: Vec<Registry>,
+    pub hosts: Vec<Host>,
+    /// `local` ou o nome de um dos `hosts`.
+    pub active: String,
+    /// Procurar versão nova ao abrir. Instalar depende sempre de um clique.
+    pub check_updates: bool,
     pub projects: BTreeMap<String, Project>,
 }
 
@@ -51,6 +68,9 @@ impl Default for Settings {
             close_to_tray: true,
             favorites: Vec::new(),
             registries: Vec::new(),
+            hosts: Vec::new(),
+            active: LOCAL.into(),
+            check_updates: true,
             projects: BTreeMap::new(),
         }
     }
@@ -65,6 +85,18 @@ impl Settings {
         for r in &self.registries {
             validate::registry(&r.host)?;
             validate::registry_user(&r.username)?;
+        }
+        for (i, h) in self.hosts.iter().enumerate() {
+            validate::host_name(&h.name)?;
+            ssh::Target::parse(&h.url)?;
+            if self.hosts[..i].iter().any(|other| other.name == h.name) {
+                return Err(CoreError::Invalid {
+                    field: "nome do host (repetido)",
+                });
+            }
+        }
+        if self.active != LOCAL && !self.hosts.iter().any(|h| h.name == self.active) {
+            return Err(CoreError::UnknownHost);
         }
         for (name, project) in &self.projects {
             validate::compose_project(name)?;
@@ -129,6 +161,8 @@ impl Store {
             close_to_tray: inner.settings.close_to_tray,
             favorites: inner.settings.favorites.clone(),
             registries: inner.settings.registries.clone(),
+            hosts: inner.settings.hosts.clone(),
+            check_updates: inner.settings.check_updates,
             path: self.path.display().to_string(),
             error: inner.error.clone(),
         }
@@ -196,6 +230,9 @@ mod tests {
             "senha = \"x\"",
             "distro = \"-x\"",
             "favorites = [\"a b\"]",
+            "active = \"outro\"",
+            "[[hosts]]\nname = \"a\"\nurl = \"ssh://-oProxyCommand=calc\"",
+            "[[hosts]]\nname = \"local\"\nurl = \"ssh://a\"",
             "[projects.app]\nfiles = [\"/var/lib/docker/x.yml\"]\ndir = \"/\"\nenv_files = []",
         ]
         .iter()

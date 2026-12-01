@@ -1,0 +1,9 @@
+{
+  "plugins": {
+    "updater": {
+      "pubkey": "PENDENTE: cole aqui o conteudo de updater.key.pub",
+      "endpoints": ["https://github.com/caiolongo/Doquer/releases/latest/download/latest.json"],
+      "windows": { "installMode": "passive" }
+    }
+  }
+}

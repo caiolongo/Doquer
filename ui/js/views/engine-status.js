@@ -32,11 +32,11 @@ export function engineStatus(badge) {
     const isOnline = s.kind === "online";
     badge.className = s.kind;
     badge.title = isOnline ? s.host : "";
-    setText(badge, isOnline ? `Engine ${s.version}` : s.kind === "offline" ? "Offline" : "Conectando…");
+    setText(badge, isOnline ? (state.host === "local" ? `Engine ${s.version}` : `${state.host} · ${s.version}`) : s.kind === "offline" ? "Offline" : "Conectando…");
     banner.hidden = isOnline;
     banner.classList.toggle("offline", s.kind === "offline");
     retry.hidden = s.kind !== "offline";
-    start.hidden = isOnline;
+    start.hidden = isOnline || state.host !== "local";
     start.disabled = starting;
     setText(start, starting ? "Iniciando…" : "Iniciar engine");
     if (!isOnline) setText(text, message());

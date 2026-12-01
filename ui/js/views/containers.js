@@ -36,6 +36,7 @@ function updateRow(tr, r) {
   }
   const [name, image, st, status, ports, actions] = tr.cells;
   const [star, link] = name.children;
+  star.hidden = state.host !== "local";
   const favorite = !!state.settings?.favorites.includes(r.name);
   star.classList.toggle("on", favorite);
   star.setAttribute("aria-pressed", String(favorite));

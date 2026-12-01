@@ -3,6 +3,7 @@
 mod autostart;
 mod commands;
 mod tray;
+mod update;
 
 use std::sync::Arc;
 
@@ -27,6 +28,7 @@ fn main() {
             // start() usa tokio::spawn e precisa do runtime do Tauri como contexto.
             let core = async_runtime::block_on(async { doquer_core::start(config, settings, tx) });
             app.manage(core);
+            update::setup(app.handle())?;
             // Sem bandeja o app continua útil: fechar a janela passa a encerrar.
             let tray = tray::create(app.handle()).is_ok();
             let hidden = std::env::args().any(|a| a == autostart::HIDDEN);
@@ -79,19 +81,34 @@ fn main() {
             commands::registry_logout,
             commands::autostart_get,
             commands::autostart_set,
+            commands::host_select,
+            commands::host_add,
+            commands::host_remove,
+            update::update_enabled,
+            update::update_check,
+            update::update_install,
         ])
         .run(tauri::generate_context!())
         .expect("erro ao iniciar o Doquer");
 }
 
+/// O menu da bandeja só pode ser mexido na thread principal.
+fn refresh_tray(app: &AppHandle) {
+    let handle = app.clone();
+    let _ = app.run_on_main_thread(move || tray::refresh(&handle));
+}
+
 /// CoreEvent → evento da UI. Só falha se a janela já foi embora.
 fn forward(app: &AppHandle, event: CoreEvent) {
     let _ = match event {
+        CoreEvent::Host(name) => {
+            refresh_tray(app);
+            app.emit("host://changed", name)
+        }
         CoreEvent::Status(status) => app.emit("engine://status", status),
         CoreEvent::Containers(list) => {
             let sent = app.emit("containers://changed", list);
-            let handle = app.clone();
-            let _ = app.run_on_main_thread(move || tray::refresh(&handle));
+            refresh_tray(app);
             sent
         }
         CoreEvent::Terminal { sub_id, text } => app.emit(

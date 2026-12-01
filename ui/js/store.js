@@ -1,8 +1,9 @@
 // @ts-check
-/** @typedef {{status: any, retryAt: number, containers: any[], images: any[], volumes: any[], networks: any[], projects: any[], settings: any, visible: boolean, busy: Set<string>}} State */
+/** @typedef {{host: string, status: any, retryAt: number, containers: any[], images: any[], volumes: any[], networks: any[], projects: any[], settings: any, visible: boolean, busy: Set<string>}} State */
 
 /** @type {State} */
 export const state = {
+  host: "local",
   status: { kind: "connecting" },
   retryAt: 0,
   containers: [],

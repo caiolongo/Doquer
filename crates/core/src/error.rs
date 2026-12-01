@@ -28,6 +28,12 @@ pub enum CoreError {
     EngineStart(String),
     #[error("o terminal não está aceitando entrada")]
     TerminalBusy,
+    #[error("ssh: {0}")]
+    Ssh(String),
+    #[error("o engine selecionado mudou; confira a tela e tente de novo")]
+    HostChanged,
+    #[error("host desconhecido")]
+    UnknownHost,
     #[error("engine offline")]
     Offline,
     #[error("falha ao baixar a imagem: {0}")]

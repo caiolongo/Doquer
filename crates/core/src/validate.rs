@@ -58,6 +58,22 @@ pub fn distro(s: &str) -> Result {
     )
 }
 
+/// Usuário ou host do ssh. Começa por letra ou número, então nunca vira opção.
+pub fn is_ssh_word(s: &str) -> bool {
+    s.len() <= 255
+        && s.starts_with(|c: char| c.is_ascii_alphanumeric())
+        && s.bytes()
+            .all(|c| c.is_ascii_alphanumeric() || b"_.-".contains(&c))
+}
+
+/// Nome que o usuário dá a um engine remoto. "local" é reservado.
+pub fn host_name(s: &str) -> Result {
+    check(
+        is_ssh_word(s) && s.len() <= 40 && s != "local",
+        "nome do host",
+    )
+}
+
 /// Host de registry, com porta opcional.
 pub fn registry(s: &str) -> Result {
     let named = s.contains(['.', ':']) || s == "localhost";

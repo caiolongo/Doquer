@@ -10,18 +10,25 @@ export const containerAction = {
   restart: (id) => invoke("container_restart", { id }),
   remove: (id, force) => invoke("container_remove", { id, force }),
 };
-export const imageRemove = (id, force) => invoke("image_remove", { id, force });
-export const imagesPrune = () => invoke("images_prune");
+// O host é o que a tela mostrava quando o usuário decidiu; se mudou, o Rust recusa.
+export const imageRemove = (host, id, force) => invoke("image_remove", { host, id, force });
+export const imagesPrune = (host) => invoke("images_prune", { host });
 
 export const containerInspect = (id, reveal) => invoke("container_inspect", { id, reveal });
-export const volumeRemove = (name) => invoke("volume_remove", { name });
+export const volumeRemove = (host, name) => invoke("volume_remove", { host, name });
 export const networkRemove = (id) => invoke("network_remove", { id });
-export const compose = (name, action) => invoke("compose", { name, action });
+export const compose = (host, name, action) => invoke("compose", { host, name, action });
 
-export const projectForget = (name) => invoke("project_forget", { name });
+export const projectForget = (host, name) => invoke("project_forget", { host, name });
 export const engineStart = () => invoke("engine_start");
 export const settingsGet = () => invoke("settings_get");
-export const setPreferences = (theme, closeToTray) => invoke("set_preferences", { theme, closeToTray });
+export const setPreferences = (preferences) => invoke("set_preferences", preferences);
+export const hostSelect = (name) => invoke("host_select", { name });
+export const hostAdd = (name, url) => invoke("host_add", { name, url });
+export const hostRemove = (name) => invoke("host_remove", { name });
+export const updateEnabled = () => invoke("update_enabled");
+export const updateCheck = () => invoke("update_check");
+export const updateInstall = () => invoke("update_install");
 export const setFavorite = (name, favorite) => invoke("set_favorite", { name, favorite });
 export const registryLogin = (host, username, password) => invoke("registry_login", { host, username, password });
 export const registryLogout = (host) => invoke("registry_logout", { host });

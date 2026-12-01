@@ -93,7 +93,12 @@ fn is_running(c: &ContainerInfo) -> bool {
 /// Refaz o menu se os favoritos ou o estado deles mudaram.
 pub fn refresh(app: &AppHandle) {
     let core = app.state::<CoreHandle>();
-    let favorites = core.settings().favorites;
+    // Favoritos são desta máquina: um container remoto de mesmo nome não é o favorito.
+    let favorites = if core.is_local() {
+        core.settings().favorites
+    } else {
+        Vec::new()
+    };
     let list: Vec<_> = core
         .containers()
         .iter()
@@ -119,6 +124,9 @@ fn toggle(app: &AppHandle, name: String) {
     let app = app.clone();
     async_runtime::spawn(async move {
         let core = app.state::<CoreHandle>();
+        if !core.is_local() {
+            return;
+        }
         let Some(c) = core.containers().into_iter().find(|c| c.name == name) else {
             return;
         };

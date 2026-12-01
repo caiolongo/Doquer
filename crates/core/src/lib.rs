@@ -11,6 +11,7 @@ mod networks;
 mod registry;
 pub mod settings;
 mod shared;
+mod ssh;
 mod streams;
 mod supervisor;
 mod terminal;
@@ -21,9 +22,10 @@ pub use connection::Config;
 pub use error::CoreError;
 pub use model::CoreEvent;
 
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
-use settings::{Registry, Store, Theme};
+use keepalive::KeepAlive;
+use settings::{Host, LOCAL, Registry, Store, Theme};
 use shared::Shared;
 use tokio::{
     sync::{Notify, mpsc},
@@ -34,30 +36,52 @@ type Result<T> = std::result::Result<T, CoreError>;
 
 /// Dono do supervisor: ao ser descartado, encerra a conexão e o keep-alive do WSL.
 pub struct CoreHandle {
+    running: Mutex<Running>,
+    /// Uma troca de engine por vez.
+    switching: tokio::sync::Mutex<()>,
+    shared: Shared,
+    keepalive: Arc<Mutex<KeepAlive>>,
+}
+
+struct Running {
     task: JoinHandle<()>,
     reconnect: Arc<Notify>,
-    shared: Shared,
     distro: Option<String>,
+}
+
+fn run(config: Config, shared: &Shared, keepalive: &Arc<Mutex<KeepAlive>>) -> Running {
+    let reconnect = Arc::new(Notify::new());
+    let distro = config.wsl_distro.clone();
+    let task = tokio::spawn(supervisor::run(
+        config,
+        shared.clone(),
+        reconnect.clone(),
+        keepalive.clone(),
+    ));
+    Running {
+        task,
+        reconnect,
+        distro,
+    }
 }
 
 impl Drop for CoreHandle {
     fn drop(&mut self) {
-        self.task.abort();
+        self.running().task.abort();
         self.shared.disconnected();
     }
 }
 
 /// Precisa ser chamado dentro de um runtime do tokio.
 pub fn start(config: Config, settings: Arc<Store>, events: mpsc::Sender<CoreEvent>) -> CoreHandle {
-    let reconnect = Arc::new(Notify::new());
     let shared = Shared::new(settings, events);
-    let distro = config.wsl_distro.clone();
-    let task = tokio::spawn(supervisor::run(config, shared.clone(), reconnect.clone()));
+    shared.set_host(&config.name);
+    let keepalive = Arc::default();
     CoreHandle {
-        task,
-        reconnect,
+        running: run(config, &shared, &keepalive).into(),
+        switching: Default::default(),
         shared,
-        distro,
+        keepalive,
     }
 }
 
@@ -65,7 +89,65 @@ pub fn start(config: Config, settings: Arc<Store>, events: mpsc::Sender<CoreEven
 impl CoreHandle {
     /// Pula a espera atual e, se o WSL foi desligado, liga a distro de novo.
     pub fn reconnect(&self) {
-        self.reconnect.notify_one();
+        self.running().reconnect.notify_one();
+    }
+
+    fn running(&self) -> MutexGuard<'_, Running> {
+        self.running.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Distro do engine local, se é ele que está selecionado.
+    fn distro(&self) -> Result<String> {
+        self.running().distro.clone().ok_or(CoreError::NotLocal)
+    }
+
+    /// Troca o engine que o app mostra.
+    pub async fn host_select(&self, name: &str) -> Result<()> {
+        let _guard = self.switching.lock().await;
+        let mut settings = self.shared.settings.get();
+        if name != LOCAL && !settings.hosts.iter().any(|h| h.name == name) {
+            return Err(CoreError::UnknownHost);
+        }
+        if self.shared.snapshot().host == name {
+            return Ok(());
+        }
+        settings.active = name.into();
+        let config = Config::load(&settings)?;
+        self.shared.settings.update(|s| s.active = name.into())?;
+        // Espera o supervisor antigo acabar de fato: depois disso ele não publica mais nada.
+        let old = {
+            let mut running = self.running();
+            running.task.abort();
+            std::mem::replace(&mut running.task, tokio::spawn(async {}))
+        };
+        let _ = old.await;
+        self.shared.switch_to(name.into()).await;
+        *self.running() = run(config, &self.shared, &self.keepalive);
+        Ok(())
+    }
+
+    pub fn host_add(&self, name: &str, url: &str) -> Result<()> {
+        validate::host_name(name)?;
+        ssh::Target::parse(url)?;
+        self.shared.settings.update(|s| {
+            s.hosts.push(Host {
+                name: name.into(),
+                url: url.into(),
+            });
+        })
+    }
+
+    pub async fn host_remove(&self, name: &str) -> Result<()> {
+        if self.shared.snapshot().host == name {
+            self.host_select(LOCAL).await?;
+        }
+        self.shared
+            .settings
+            .update(|s| s.hosts.retain(|h| h.name != name))
+    }
+
+    pub fn is_local(&self) -> bool {
+        self.shared.is_local()
     }
 
     /// Estado atual, para uma UI que acabou de abrir. Cancela os streams da anterior:
@@ -104,9 +186,9 @@ impl CoreHandle {
         containers::inspect(&self.shared.docker()?, id, reveal).await
     }
 
-    pub async fn volume_remove(&self, name: &str) -> Result<()> {
+    pub async fn volume_remove(&self, host: &str, name: &str) -> Result<()> {
         validate::volume_name(name)?;
-        volumes::remove(&self.shared.docker()?, name).await
+        volumes::remove(&self.shared.docker_on(host)?, name).await
     }
 
     pub async fn network_remove(&self, id: &str) -> Result<()> {
@@ -115,14 +197,14 @@ impl CoreHandle {
     }
 
     /// `up`, `down` ou `restart` do projeto inteiro.
-    pub async fn compose(&self, name: &str, action: &str) -> Result<()> {
+    pub async fn compose(&self, host: &str, name: &str, action: &str) -> Result<()> {
         validate::compose_project(name)?;
         let action = compose::Action::parse(action)?;
-        self.shared.docker()?;
-        let distro = self.distro.as_deref().ok_or(CoreError::NotLocal)?;
+        self.shared.docker_on(host)?;
+        let distro = self.distro()?;
         let project = self.shared.projects.lock().await.get(name).cloned();
         let project = project.ok_or(CoreError::UnknownProject)?;
-        compose::run(distro, name, &project, action).await
+        compose::run(&distro, name, &project, action).await
     }
 
     pub fn logs_subscribe(&self, sub_id: u32, id: String, tail: u32) -> Result<()> {
@@ -144,27 +226,34 @@ impl CoreHandle {
         self.shared.cancel(sub_id);
     }
 
-    pub fn image_pull(&self, pull_id: u32, reference: String) -> Result<()> {
+    pub fn image_pull(&self, host: &str, pull_id: u32, reference: String) -> Result<()> {
         validate::image_reference(&reference)?;
-        let credentials = registry::credentials(&self.shared.settings.get(), &reference)?;
-        self.shared.spawn(pull_id, None, |docker, tx| async move {
-            streams::pull(docker, &tx, pull_id, &reference, credentials).await
-        })
+        // A senha só vai para o engine desta máquina, nunca para um servidor remoto.
+        let credentials = if self.shared.is_local() {
+            registry::credentials(&self.shared.settings.get(), &reference)?
+        } else {
+            None
+        };
+        self.shared
+            .spawn_on(host, pull_id, None, |docker, tx| async move {
+                streams::pull(docker, &tx, pull_id, &reference, credentials).await
+            })
     }
 
-    pub async fn image_remove(&self, id: &str, force: bool) -> Result<()> {
+    pub async fn image_remove(&self, host: &str, id: &str, force: bool) -> Result<()> {
         validate::image_id(id)?;
-        images::remove(&self.shared.docker()?, id, force).await
+        images::remove(&self.shared.docker_on(host)?, id, force).await
     }
 
     /// Remove as imagens sem tag e sem uso. Devolve os bytes liberados.
-    pub async fn images_prune(&self) -> Result<i64> {
-        images::prune(&self.shared.docker()?).await
+    pub async fn images_prune(&self, host: &str) -> Result<i64> {
+        images::prune(&self.shared.docker_on(host)?).await
     }
 
     /// Esquece um projeto derrubado.
-    pub async fn project_forget(&self, name: &str) -> Result<()> {
+    pub async fn project_forget(&self, host: &str, name: &str) -> Result<()> {
         validate::compose_project(name)?;
+        self.shared.docker_on(host)?;
         let list = {
             let mut projects = self.shared.projects.lock().await;
             projects.forget(name);
@@ -178,8 +267,8 @@ impl CoreHandle {
 
     /// Liga a distro e o engine e conecta.
     pub async fn engine_start(&self) -> Result<()> {
-        let distro = self.distro.as_deref().ok_or(CoreError::NotLocal)?;
-        keepalive::start_engine(distro).await?;
+        let distro = self.distro()?;
+        keepalive::start_engine(&distro).await?;
         self.reconnect();
         Ok(())
     }
@@ -228,10 +317,16 @@ impl CoreHandle {
         self.shared.settings.view()
     }
 
-    pub fn set_preferences(&self, theme: Theme, close_to_tray: bool) -> Result<()> {
+    pub fn set_preferences(
+        &self,
+        theme: Theme,
+        close_to_tray: bool,
+        check_updates: bool,
+    ) -> Result<()> {
         self.shared.settings.update(|s| {
             s.theme = theme;
             s.close_to_tray = close_to_tray;
+            s.check_updates = check_updates;
         })
     }
 

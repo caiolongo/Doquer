@@ -51,6 +51,7 @@ async fn main() -> Result<(), doquer_core::CoreError> {
 /// `{:?}` escapa caracteres de controle: nomes vindos do Docker não são confiáveis.
 fn show(event: CoreEvent) {
     match event {
+        CoreEvent::Host(name) => println!("host: {name:?}"),
         CoreEvent::Status(status) => println!("{status:?}"),
         // Este exemplo não assina streams.
         CoreEvent::Terminal { .. }

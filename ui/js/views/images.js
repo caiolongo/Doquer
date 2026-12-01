@@ -11,13 +11,14 @@ const pulls = new Map();
 
 function startPull(reference) {
   if (pulls.has(reference)) return toast(`${reference} já está sendo baixada.`);
+  const { host } = state;
   const pull = { layers: new Map(), status: "Iniciando…", cancel: () => {} };
   pulls.set(reference, pull);
   const finish = () => {
     pulls.delete(reference);
     update();
   };
-  const unsubscribe = subscribe("image_pull", "pullId", { reference }, {
+  const unsubscribe = subscribe("image_pull", "pullId", { host, reference }, {
     data(p) {
       // Só camadas com tamanho entram na barra; o resto é mensagem geral.
       if (p.layer && p.total) pull.layers.set(p.layer, p);
@@ -45,6 +46,7 @@ const label = (i) => i.tags.join(", ") || `<sem tag> ${shortId(i.id)}`;
 const dangling = () => state.images.filter((i) => !i.tags.length && !i.containers);
 
 async function remove(image) {
+  const { host } = state;
   const answer = await confirmDialog({
     title: "Remover imagem?",
     body: [
@@ -58,13 +60,14 @@ async function remove(image) {
   });
   if (!answer) return;
   try {
-    await whileBusy(image.id, () => imageRemove(image.id, answer.force));
+    await whileBusy(image.id, () => imageRemove(host, image.id, answer.force));
   } catch (error) {
     toast(`Remover ${label(image)}: ${error}`);
   }
 }
 
 async function prune() {
+  const { host } = state;
   const list = dangling();
   const answer = await confirmDialog({
     title: "Remover imagens sem tag e sem uso?",
@@ -73,7 +76,7 @@ async function prune() {
   });
   if (!answer) return;
   try {
-    const freed = await whileBusy(PRUNE, imagesPrune);
+    const freed = await whileBusy(PRUNE, () => imagesPrune(host));
     toast(`${bytes(freed)} liberados.`, "info");
   } catch (error) {
     toast(`Limpar imagens: ${error}`);

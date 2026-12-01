@@ -64,18 +64,18 @@ pub fn stream_unsubscribe(core: Core, sub_id: u32) {
 }
 
 #[tauri::command]
-pub async fn image_pull(core: Core<'_>, pull_id: u32, reference: String) -> Result {
-    core.image_pull(pull_id, reference).map_err(text)
+pub async fn image_pull(core: Core<'_>, host: String, pull_id: u32, reference: String) -> Result {
+    core.image_pull(&host, pull_id, reference).map_err(text)
 }
 
 #[tauri::command]
-pub async fn image_remove(core: Core<'_>, id: String, force: bool) -> Result {
-    core.image_remove(&id, force).await.map_err(text)
+pub async fn image_remove(core: Core<'_>, host: String, id: String, force: bool) -> Result {
+    core.image_remove(&host, &id, force).await.map_err(text)
 }
 
 #[tauri::command]
-pub async fn images_prune(core: Core<'_>) -> Result<i64> {
-    core.images_prune().await.map_err(text)
+pub async fn images_prune(core: Core<'_>, host: String) -> Result<i64> {
+    core.images_prune(&host).await.map_err(text)
 }
 
 #[tauri::command]
@@ -84,8 +84,8 @@ pub async fn container_inspect(core: Core<'_>, id: String, reveal: bool) -> Resu
 }
 
 #[tauri::command]
-pub async fn volume_remove(core: Core<'_>, name: String) -> Result {
-    core.volume_remove(&name).await.map_err(text)
+pub async fn volume_remove(core: Core<'_>, host: String, name: String) -> Result {
+    core.volume_remove(&host, &name).await.map_err(text)
 }
 
 #[tauri::command]
@@ -94,13 +94,13 @@ pub async fn network_remove(core: Core<'_>, id: String) -> Result {
 }
 
 #[tauri::command]
-pub async fn compose(core: Core<'_>, name: String, action: String) -> Result {
-    core.compose(&name, &action).await.map_err(text)
+pub async fn compose(core: Core<'_>, host: String, name: String, action: String) -> Result {
+    core.compose(&host, &name, &action).await.map_err(text)
 }
 
 #[tauri::command]
-pub async fn project_forget(core: Core<'_>, name: String) -> Result {
-    core.project_forget(&name).await.map_err(text)
+pub async fn project_forget(core: Core<'_>, host: String, name: String) -> Result {
+    core.project_forget(&host, &name).await.map_err(text)
 }
 
 #[tauri::command]
@@ -141,8 +141,14 @@ pub fn settings_get(core: Core) -> SettingsView {
 }
 
 #[tauri::command]
-pub fn set_preferences(core: Core, theme: Theme, close_to_tray: bool) -> Result<SettingsView> {
-    core.set_preferences(theme, close_to_tray).map_err(text)?;
+pub fn set_preferences(
+    core: Core,
+    theme: Theme,
+    close_to_tray: bool,
+    check_updates: bool,
+) -> Result<SettingsView> {
+    core.set_preferences(theme, close_to_tray, check_updates)
+        .map_err(text)?;
     Ok(core.settings())
 }
 
@@ -185,4 +191,22 @@ pub fn autostart_get() -> bool {
 pub fn autostart_set(on: bool) -> Result<bool> {
     autostart::set(on)?;
     Ok(autostart::enabled())
+}
+
+#[tauri::command]
+pub async fn host_select(core: Core<'_>, name: String) -> Result<SettingsView> {
+    core.host_select(&name).await.map_err(text)?;
+    Ok(core.settings())
+}
+
+#[tauri::command]
+pub fn host_add(core: Core, name: String, url: String) -> Result<SettingsView> {
+    core.host_add(&name, &url).map_err(text)?;
+    Ok(core.settings())
+}
+
+#[tauri::command]
+pub async fn host_remove(core: Core<'_>, name: String) -> Result<SettingsView> {
+    core.host_remove(&name).await.map_err(text)?;
+    Ok(core.settings())
 }

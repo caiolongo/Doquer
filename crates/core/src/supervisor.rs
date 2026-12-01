@@ -1,4 +1,7 @@
-use std::{sync::Arc, time::Duration};
+use std::{
+    sync::{Arc, Mutex, PoisonError},
+    time::Duration,
+};
 
 use bollard::{
     Docker,
@@ -29,16 +32,25 @@ const CALL_TIMEOUT: Duration = Duration::from_secs(10);
 /// A UI não está mais ouvindo: o supervisor deve terminar.
 struct Closed;
 
-pub async fn run(config: Config, shared: Shared, reconnect: Arc<Notify>) {
-    let mut keepalive = KeepAlive::default();
-    let ensure_distro = |keepalive: &mut KeepAlive| {
+/// O keep-alive vem de fora e sobrevive à troca de engine: olhar um servidor remoto não pode
+/// parar os containers desta máquina.
+pub async fn run(
+    config: Config,
+    shared: Shared,
+    reconnect: Arc<Notify>,
+    keepalive: Arc<Mutex<KeepAlive>>,
+) {
+    let ensure_distro = || {
         if let Some(distro) = &config.wsl_distro {
-            keepalive.ensure(distro);
+            keepalive
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .ensure(distro);
         }
     };
     // Liga a distro na abertura e a cada reconexão pedida. Não nas tentativas automáticas:
     // quem rodou `wsl --shutdown` não quer que o app desfaça isso.
-    ensure_distro(&mut keepalive);
+    ensure_distro();
 
     let mut attempt = 0;
     loop {
@@ -69,7 +81,7 @@ pub async fn run(config: Config, shared: Shared, reconnect: Arc<Notify>) {
             _ = shared.tx.closed() => return,
             _ = reconnect.notified() => {
                 attempt = 0;
-                ensure_distro(&mut keepalive);
+                ensure_distro();
             }
         }
     }
@@ -179,7 +191,10 @@ async fn load(
         )
     })
     .await?;
-    let projects = {
+    let projects = if !shared.is_local() {
+        // Compose só funciona com o engine desta máquina.
+        Vec::new()
+    } else {
         let mut projects = shared.projects.lock().await;
         // Um inspect lento não derruba a conexão; o que faltar fica para a próxima recarga.
         let _ = tokio::time::timeout(CALL_TIMEOUT, projects.refresh(docker, &containers)).await;

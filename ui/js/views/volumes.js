@@ -10,6 +10,7 @@ const label = (v) => (v.anonymous ? `anônimo ${shortId(v.name)}` : v.name);
 const loss = () => el("p", { text: "Os dados serão apagados e não há como recuperar." });
 
 async function remove(v) {
+  const { host } = state;
   const answer = await confirmDialog({
     title: "Apagar volume?",
     body: [el("p", {}, el("b", { text: v.name })), loss()],
@@ -17,7 +18,7 @@ async function remove(v) {
   });
   if (!answer) return;
   try {
-    await whileBusy(`v:${v.name}`, () => volumeRemove(v.name));
+    await whileBusy(`v:${v.name}`, () => volumeRemove(host, v.name));
   } catch (error) {
     toast(`Apagar ${label(v)}: ${error}`);
   }
@@ -26,6 +27,7 @@ async function remove(v) {
 /** Apaga exatamente os volumes mostrados, um a um, em vez do prune do engine: o que surgir
  *  depois da confirmação não é atingido. */
 async function clean() {
+  const { host } = state;
   const list = unused();
   const answer = await confirmDialog({
     title: `Apagar ${list.length} volume(s) anônimo(s) sem uso?`,
@@ -36,7 +38,7 @@ async function clean() {
   await whileBusy(CLEAN, async () => {
     for (const v of list) {
       try {
-        await volumeRemove(v.name);
+        await volumeRemove(host, v.name);
       } catch (error) {
         toast(`Apagar ${label(v)}: ${error}`);
       }

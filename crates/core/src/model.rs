@@ -1,6 +1,6 @@
 use serde::Serialize;
 
-use crate::settings::{Registry, Theme};
+use crate::settings::{Host, Registry, Theme};
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(
@@ -50,6 +50,8 @@ pub struct ImageInfo {
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct Snapshot {
+    /// Nome do engine a que as listas se referem.
+    pub host: String,
     pub status: EngineStatus,
     pub containers: Vec<ContainerInfo>,
     pub images: Vec<ImageInfo>,
@@ -96,6 +98,8 @@ pub struct SettingsView {
     pub close_to_tray: bool,
     pub favorites: Vec<String>,
     pub registries: Vec<Registry>,
+    pub hosts: Vec<Host>,
+    pub check_updates: bool,
     pub path: String,
     pub error: Option<String>,
 }
@@ -154,6 +158,8 @@ pub enum CoreEvent {
         sub_id: u32,
         error: Option<String>,
     },
+    /// O engine selecionado mudou. Vem antes de qualquer lista do novo.
+    Host(String),
     Status(EngineStatus),
     Containers(Vec<ContainerInfo>),
     Images(Vec<ImageInfo>),
