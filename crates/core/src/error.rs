@@ -12,6 +12,10 @@ pub enum CoreError {
     MissingEnv(&'static str),
     #[error("o engine não respondeu em {} s", .0.as_secs())]
     Timeout(Duration),
+    #[error("engine offline")]
+    Offline,
+    #[error("falha ao baixar a imagem: {0}")]
+    Pull(String),
     #[error("o engine encerrou a conexão")]
     StreamEnded,
     #[error("hora do engine ausente ou ilegível")]

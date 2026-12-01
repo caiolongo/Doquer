@@ -1,8 +1,10 @@
 use std::collections::HashMap;
 
 use bollard::{
-    Docker, models::ContainerSummary, models::PortSummary,
-    query_parameters::ListContainersOptionsBuilder,
+    Docker,
+    models::ContainerSummary,
+    models::PortSummary,
+    query_parameters::{ListContainersOptionsBuilder, RemoveContainerOptionsBuilder},
 };
 
 use crate::{CoreError, model::ContainerInfo};
@@ -10,6 +12,12 @@ use crate::{CoreError, model::ContainerInfo};
 pub async fn list(docker: &Docker) -> Result<Vec<ContainerSummary>, CoreError> {
     let options = ListContainersOptionsBuilder::new().all(true).build();
     Ok(docker.list_containers(Some(options)).await?)
+}
+
+/// Os volumes anônimos ficam: apagar dados exige um pedido próprio (fase 3).
+pub async fn remove(docker: &Docker, id: &str, force: bool) -> Result<(), CoreError> {
+    let options = RemoveContainerOptionsBuilder::new().force(force).build();
+    Ok(docker.remove_container(id, Some(options)).await?)
 }
 
 pub fn to_info(c: &ContainerSummary) -> ContainerInfo {

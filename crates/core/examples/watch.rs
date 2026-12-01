@@ -48,6 +48,11 @@ async fn main() -> Result<(), doquer_core::CoreError> {
 fn show(event: CoreEvent) {
     match event {
         CoreEvent::Status(status) => println!("{status:?}"),
+        // Este exemplo não assina streams.
+        CoreEvent::Logs { .. }
+        | CoreEvent::Stats(_)
+        | CoreEvent::Pull(_)
+        | CoreEvent::Ended { .. } => {}
         CoreEvent::Containers(list) => {
             println!("containers: {}", list.len());
             for c in list {

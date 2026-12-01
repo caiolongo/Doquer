@@ -7,6 +7,23 @@
     <script type="module" src="js/main.js"></script>
   </head>
   <body>
+    <nav aria-label="Seções">
+      <button type="button" data-view="containers">Containers</button>
+      <button type="button" data-view="images">Imagens</button>
+      <div id="engine" role="status"></div>
+    </nav>
     <main id="app"></main>
+    <div id="toasts" role="alert"></div>
+    <dialog id="confirm" aria-labelledby="confirm-title">
+      <form method="dialog">
+        <h2 id="confirm-title"></h2>
+        <div id="confirm-body"></div>
+        <label id="confirm-force"><input type="checkbox"> <span></span></label>
+        <menu>
+          <button value="cancel" autofocus>Cancelar</button>
+          <button value="ok" class="danger"></button>
+        </menu>
+      </form>
+    </dialog>
   </body>
 </html>

@@ -46,8 +46,63 @@ pub struct ImageInfo {
     pub containers: i64,
 }
 
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct Snapshot {
+    pub status: EngineStatus,
+    pub containers: Vec<ContainerInfo>,
+    pub images: Vec<ImageInfo>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum LogStream {
+    Stdout,
+    Stderr,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct LogLine {
+    pub stream: LogStream,
+    pub text: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct StatsSample {
+    pub sub_id: u32,
+    pub cpu_percent: f64,
+    pub mem_bytes: u64,
+    pub mem_limit: u64,
+    pub net_rx: u64,
+    pub net_tx: u64,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PullProgress {
+    pub pull_id: u32,
+    /// Vazio nas mensagens que não são de uma camada.
+    pub layer: String,
+    pub status: String,
+    pub current: Option<i64>,
+    pub total: Option<i64>,
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub enum CoreEvent {
+    Logs {
+        sub_id: u32,
+        lines: Vec<LogLine>,
+        /// Linhas descartadas por excesso antes destas.
+        dropped: usize,
+    },
+    Stats(StatsSample),
+    Pull(PullProgress),
+    /// Um stream (logs, stats ou pull) acabou sem ser cancelado.
+    Ended {
+        sub_id: u32,
+        error: Option<String>,
+    },
     Status(EngineStatus),
     Containers(Vec<ContainerInfo>),
     Images(Vec<ImageInfo>),

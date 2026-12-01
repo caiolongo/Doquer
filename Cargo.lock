@@ -702,8 +702,11 @@ dependencies = [
 name = "doquer"
 version = "0.1.0"
 dependencies = [
+ "doquer-core",
+ "serde_json",
  "tauri",
  "tauri-build",
+ "tokio",
 ]
 
 [[package]]

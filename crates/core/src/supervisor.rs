@@ -8,7 +8,7 @@ use bollard::{
 use futures_util::StreamExt;
 use time::{OffsetDateTime, format_description::well_known::Rfc3339};
 use tokio::{
-    sync::{Notify, mpsc},
+    sync::Notify,
     time::{Instant, sleep, sleep_until},
 };
 
@@ -18,6 +18,7 @@ use crate::{
     containers, images,
     keepalive::KeepAlive,
     model::{ContainerInfo, EngineStatus, ImageInfo},
+    shared::Shared,
 };
 
 const DEBOUNCE: Duration = Duration::from_millis(150);
@@ -26,7 +27,7 @@ const CALL_TIMEOUT: Duration = Duration::from_secs(10);
 /// A UI não está mais ouvindo: o supervisor deve terminar.
 struct Closed;
 
-pub async fn run(config: Config, tx: mpsc::Sender<CoreEvent>, reconnect: Arc<Notify>) {
+pub async fn run(config: Config, shared: Shared, reconnect: Arc<Notify>) {
     let mut keepalive = KeepAlive::default();
     let ensure_distro = |keepalive: &mut KeepAlive| {
         if let Some(distro) = &config.wsl_distro {
@@ -39,15 +40,18 @@ pub async fn run(config: Config, tx: mpsc::Sender<CoreEvent>, reconnect: Arc<Not
 
     let mut attempt = 0;
     loop {
-        if send(&tx, EngineStatus::Connecting).await.is_err() {
+        if send(&shared, EngineStatus::Connecting).await.is_err() {
             return;
         }
-        let error = match connection::connect(&config).await {
+        let result = match connection::connect(&config).await {
+            Err(error) => Err(error),
+            Ok(docker) => session(&config, &docker, &shared, &mut attempt).await,
+        };
+        // Antes de avisar a UI: nada mais pode usar esta conexão.
+        shared.disconnected();
+        let error = match result {
+            Ok(Closed) => return,
             Err(error) => error,
-            Ok(docker) => match session(&config, &docker, &tx, &mut attempt).await {
-                Ok(Closed) => return,
-                Err(error) => error,
-            },
         };
         let wait = connection::backoff(attempt);
         attempt = attempt.saturating_add(1);
@@ -55,12 +59,12 @@ pub async fn run(config: Config, tx: mpsc::Sender<CoreEvent>, reconnect: Arc<Not
             error: error.to_string(),
             retry_in_ms: wait.as_millis() as u64,
         };
-        if send(&tx, offline).await.is_err() {
+        if send(&shared, offline).await.is_err() {
             return;
         }
         tokio::select! {
             _ = sleep(wait) => {}
-            _ = tx.closed() => return,
+            _ = shared.tx.closed() => return,
             _ = reconnect.notified() => {
                 attempt = 0;
                 ensure_distro(&mut keepalive);
@@ -69,8 +73,12 @@ pub async fn run(config: Config, tx: mpsc::Sender<CoreEvent>, reconnect: Arc<Not
     }
 }
 
-async fn send(tx: &mpsc::Sender<CoreEvent>, status: EngineStatus) -> Result<(), Closed> {
-    tx.send(CoreEvent::Status(status)).await.map_err(|_| Closed)
+async fn send(shared: &Shared, status: EngineStatus) -> Result<(), Closed> {
+    if shared.publish(CoreEvent::Status(status)).await {
+        Ok(())
+    } else {
+        Err(Closed)
+    }
 }
 
 /// Se o evento pode mudar alguma das listas.
@@ -96,7 +104,7 @@ struct Lists {
 async fn session(
     config: &Config,
     docker: &Docker,
-    tx: &mpsc::Sender<CoreEvent>,
+    shared: &Shared,
     attempt: &mut u32,
 ) -> Result<Closed, CoreError> {
     let info = within(CALL_TIMEOUT, docker.info()).await?;
@@ -113,11 +121,12 @@ async fn session(
     let options = EventsOptionsBuilder::new().since(&since).build();
     let mut events = docker.events(Some(options));
 
-    if send(tx, online).await.is_err() {
+    shared.connected(docker.clone());
+    if send(shared, online).await.is_err() {
         return Ok(Closed);
     }
     let mut lists = Lists::default();
-    if load(docker, tx, &mut lists).await?.is_some() {
+    if load(docker, shared, &mut lists).await?.is_some() {
         return Ok(Closed);
     }
     *attempt = 0;
@@ -133,11 +142,11 @@ async fn session(
             }
             _ = sleep_until(reload_at.unwrap_or_else(Instant::now)), if reload_at.is_some() => {
                 reload_at = None;
-                if load(docker, tx, &mut lists).await?.is_some() {
+                if load(docker, shared, &mut lists).await?.is_some() {
                     return Ok(Closed);
                 }
             }
-            _ = tx.closed() => return Ok(Closed),
+            _ = shared.tx.closed() => return Ok(Closed),
         }
     }
 }
@@ -153,7 +162,7 @@ fn engine_seconds(system_time: Option<&str>) -> Result<i64, CoreError> {
 /// uso das imagens depende dos containers; cada chamada custa ~2 ms.
 async fn load(
     docker: &Docker,
-    tx: &mpsc::Sender<CoreEvent>,
+    shared: &Shared,
     lists: &mut Lists,
 ) -> Result<Option<Closed>, CoreError> {
     let (containers, images) = within(CALL_TIMEOUT, async {
@@ -169,13 +178,13 @@ async fn load(
 
     if lists.containers.as_ref() != Some(&containers) {
         lists.containers = Some(containers.clone());
-        if tx.send(CoreEvent::Containers(containers)).await.is_err() {
+        if !shared.publish(CoreEvent::Containers(containers)).await {
             return Ok(Some(Closed));
         }
     }
     if lists.images.as_ref() != Some(&images) {
         lists.images = Some(images.clone());
-        if tx.send(CoreEvent::Images(images)).await.is_err() {
+        if !shared.publish(CoreEvent::Images(images)).await {
             return Ok(Some(Closed));
         }
     }
