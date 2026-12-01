@@ -1,0 +1,6 @@
+{
+  "identifier": "default",
+  "description": "Só o mínimo: nenhum plugin de shell, fs, http ou opener.",
+  "windows": ["main"],
+  "permissions": ["core:default"]
+}

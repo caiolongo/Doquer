@@ -1,0 +1,12 @@
+:root {
+  color-scheme: light dark;
+  font: 14px/1.5 "Segoe UI", system-ui, sans-serif;
+}
+
+body {
+  margin: 0;
+}
+
+main {
+  padding: 24px;
+}

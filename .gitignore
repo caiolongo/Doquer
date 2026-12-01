@@ -1,0 +1,8 @@
+/target/
+*.pem
+*.key
+*.csr
+/crates/app/gen/schemas/
+
+métricas.md
+PLANO-docker-manager.md
