@@ -90,4 +90,5 @@ Na interface, dados do Docker entram no DOM só por `textContent` ou pelo helper
 ## Licença
 
 [MIT](LICENSE). Inclui o [xterm.js](https://github.com/xtermjs/xterm.js), também MIT
-(`ui/vendor/xterm/LICENSE`).
+(`ui/vendor/xterm/LICENSE`). Os avisos das demais dependências vão na pasta de instalação e são
+gerados por `scripts/licenses.ps1`.

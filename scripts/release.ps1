@@ -3,7 +3,8 @@
 #
 #   powershell -ExecutionPolicy Bypass -File scripts\release.ps1
 #
-# Precisa de cargo-audit e cargo-deny (cargo install cargo-audit cargo-deny --locked).
+# Precisa de cargo-audit e cargo-deny (cargo install cargo-audit cargo-deny --locked) e de
+# cargo-about (cargo install cargo-about --version 0.9.3 --locked --features cli).
 param(
   [string]$Key = "$env:USERPROFILE\.doquer\updater.key",
   [string]$Config = 'crates\app\tauri.release.conf.json',
@@ -40,6 +41,9 @@ Invoke-Step 'cargo audit' { cargo audit }
 Invoke-Step 'cargo deny' { cargo deny check }
 Invoke-Step 'clippy' { cargo clippy --workspace --all-targets --locked -- -D warnings }
 Invoke-Step 'testes' { cargo test --workspace --locked }
+
+Write-Host '==> avisos de licenca'
+& "$PSScriptRoot\licenses.ps1"
 
 # So o que este build gerar entra na release.
 $bundle = 'target\release\bundle'

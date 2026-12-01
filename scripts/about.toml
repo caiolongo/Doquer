@@ -1,0 +1,22 @@
+# cargo about: gera os avisos de licenca (scripts/licenses.ps1). A ordem é a preferência.
+# A pasta scripts/licenses tem os textos que nao vem nos pacotes.
+targets = ["x86_64-pc-windows-msvc"]
+ignore-dev-dependencies = true
+ignore-build-dependencies = false
+workarounds = ["ring", "rustls"]
+accepted = [
+  "Apache-2.0",
+  "MIT",
+  "Apache-2.0 WITH LLVM-exception",
+  "BSD-2-Clause",
+  "BSD-3-Clause",
+  "ISC",
+  "Zlib",
+  "Unicode-3.0",
+  "MPL-2.0",
+  "CC0-1.0",
+  "BSL-1.0",
+  "MIT-0",
+  "CDLA-Permissive-2.0",
+]
+private = { ignore = true }
